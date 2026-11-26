@@ -3,7 +3,7 @@ import {
   ProfileNotFoundError,
   createProfileNotFoundError,
 } from '../../../shared/domain/errors';
-import { ProfileId } from '../../../shared/domain/typed-id';
+import { ProfileId, UserId } from '../../../shared/domain/typed-id';
 import { ProfileRepositoryPort } from '../../domain/ports/profile.repository.port';
 
 export class DeleteProfileUseCase {
@@ -11,13 +11,14 @@ export class DeleteProfileUseCase {
 
   async execute(input: {
     profileId: ProfileId;
+    ownerId: UserId;
   }): Promise<Result<void, ProfileNotFoundError>> {
-    const existing = await this.repository.findById(input.profileId);
-    if (!existing) {
+    const deleted = await this.repository.deleteOwned(
+      input.profileId,
+      input.ownerId,
+    );
+    if (!deleted) {
       return err(createProfileNotFoundError(input.profileId));
-    }
-    if (this.repository.delete) {
-      await this.repository.delete(input.profileId);
     }
     return ok(undefined);
   }

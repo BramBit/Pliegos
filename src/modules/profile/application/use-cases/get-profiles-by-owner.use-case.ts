@@ -7,9 +7,7 @@ export class GetProfilesByOwnerUseCase {
   constructor(private readonly repository: ProfileRepositoryPort) {}
 
   async execute(input: { ownerId: UserId }): Promise<Result<Profile[], never>> {
-    const profiles = this.repository.findByOwner
-      ? await this.repository.findByOwner(input.ownerId)
-      : [];
+    const profiles = await this.repository.findByOwner(input.ownerId);
     return ok(profiles);
   }
 }

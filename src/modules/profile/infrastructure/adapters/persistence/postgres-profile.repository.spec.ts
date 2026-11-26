@@ -42,7 +42,7 @@ describe('PostgresProfileRepository (Real Test Database)', () => {
       },
     };
 
-    await repo.save(profile);
+    await repo.create(profile);
 
     const retrieved = await repo.findById(profile.id);
     expect(retrieved).not.toBeNull();
@@ -63,7 +63,7 @@ describe('PostgresProfileRepository (Real Test Database)', () => {
     ]);
   });
 
-  it('updates profile preferences and capabilities on upsert', async () => {
+  it('only permits the owner to update an existing profile under concurrent writes', async () => {
     const profile: Profile = {
       id: asProfileId('prof-upsert'),
       ownerId: asUserId('user-2'),
@@ -77,7 +77,7 @@ describe('PostgresProfileRepository (Real Test Database)', () => {
       },
     };
 
-    await repo.save(profile);
+    await repo.create(profile);
 
     const updated: Profile = {
       ...profile,
@@ -88,9 +88,24 @@ describe('PostgresProfileRepository (Real Test Database)', () => {
       ],
     };
 
-    await repo.save(updated);
+    const foreign = { ...updated, ownerId: asUserId('other-owner') };
+    const [ownedWrite, foreignWrite, foreignDelete] = await Promise.all([
+      repo.updateOwned(updated),
+      repo.updateOwned(foreign),
+      repo.deleteOwned(profile.id, foreign.ownerId),
+    ]);
+    expect([ownedWrite, foreignWrite, foreignDelete]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(
+      await repo.updateOwned({ ...updated, id: asProfileId('missing') }),
+    ).toBe(false);
+    await expect(repo.create(foreign)).rejects.toMatchObject({ code: '23505' });
 
     const retrieved = await repo.findById(profile.id);
+    expect(retrieved?.ownerId).toBe(profile.ownerId);
     expect(retrieved?.sector).toBe('Ingenieria Civil y Construccion');
     expect(retrieved?.capabilities).toHaveLength(2);
   });
@@ -133,8 +148,8 @@ describe('PostgresProfileRepository (Real Test Database)', () => {
         departments: [],
       },
     };
-    await repo.save(p1);
-    await repo.save(p2);
+    await repo.create(p1);
+    await repo.create(p2);
 
     const owned = await repo.findByOwner(asUserId('owner-abc'));
     expect(owned).toHaveLength(2);
@@ -160,7 +175,7 @@ describe('PostgresProfileRepository (Real Test Database)', () => {
         departments: [],
       },
     };
-    await repo.save(profile);
+    await repo.create(profile);
 
     // Insert an opportunity and a recommendation referencing this profile
     const oppId = 'opp-cascade-ref';
@@ -201,7 +216,7 @@ describe('PostgresProfileRepository (Real Test Database)', () => {
     expect(Number(beforeCount.rows[0].count)).toBe(1);
 
     // Delete profile
-    const deleted = await repo.delete(profileId);
+    const deleted = await repo.deleteOwned(profileId, profile.ownerId);
     expect(deleted).toBe(true);
 
     // Verify profile is deleted

@@ -25,7 +25,7 @@ interface ProfileRow {
 export class PostgresProfileRepository implements ProfileRepositoryPort {
   constructor(private readonly pool: Pool) {}
 
-  async save(profile: Profile): Promise<void> {
+  async create(profile: Profile): Promise<void> {
     const query = `
       INSERT INTO profiles (
         id,
@@ -40,19 +40,23 @@ export class PostgresProfileRepository implements ProfileRepositoryPort {
         updated_at
       )
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
-      ON CONFLICT (id) DO UPDATE SET
-        owner_id = EXCLUDED.owner_id,
-        name = EXCLUDED.name,
-        contact_email = EXCLUDED.contact_email,
-        alerts_enabled = EXCLUDED.alerts_enabled,
-        deadline_alert_days = EXCLUDED.deadline_alert_days,
-        sector = EXCLUDED.sector,
-        capabilities = EXCLUDED.capabilities,
-        preferences = EXCLUDED.preferences,
-        updated_at = CURRENT_TIMESTAMP;
     `;
+    await this.pool.query(query, this.writeValues(profile));
+  }
 
-    const values = [
+  async updateOwned(profile: Profile): Promise<boolean> {
+    const result = await this.pool.query(
+      `UPDATE profiles SET
+         name = $3, contact_email = $4, alerts_enabled = $5, deadline_alert_days = $6,
+         sector = $7, capabilities = $8, preferences = $9, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND owner_id = $2`,
+      this.writeValues(profile),
+    );
+    return result.rowCount === 1;
+  }
+
+  private writeValues(profile: Profile) {
+    return [
       profile.id,
       profile.ownerId,
       profile.name ?? null,
@@ -63,8 +67,6 @@ export class PostgresProfileRepository implements ProfileRepositoryPort {
       JSON.stringify(profile.capabilities ?? []),
       JSON.stringify(profile.preferences ?? {}),
     ];
-
-    await this.pool.query(query, values);
   }
 
   async findById(id: ProfileId): Promise<Profile | null> {
@@ -86,10 +88,11 @@ export class PostgresProfileRepository implements ProfileRepositoryPort {
     return res.rows.map((row) => this.mapRowToEntity(row));
   }
 
-  async delete(id: ProfileId): Promise<boolean> {
-    const res = await this.pool.query('DELETE FROM profiles WHERE id = $1', [
-      id,
-    ]);
+  async deleteOwned(id: ProfileId, ownerId: UserId): Promise<boolean> {
+    const res = await this.pool.query(
+      'DELETE FROM profiles WHERE id = $1 AND owner_id = $2',
+      [id, ownerId],
+    );
     return (res.rowCount ?? 0) > 0;
   }
 

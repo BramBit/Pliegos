@@ -9,7 +9,7 @@ import {
   NotificationContent,
 } from '../../domain/ports/notification.port';
 import { Alert } from '../../domain/entities/alert.entity';
-import { ProfileRepositoryPort } from '../../../profile/domain/ports/profile.repository.port';
+import { InMemoryProfileRepository } from '../../../profile/testing/in-memory-profile.repository';
 import { OpportunityRepositoryPort } from '../../../opportunity/domain/ports/opportunity.repository.port';
 import {
   AlertId,
@@ -109,18 +109,6 @@ class FakeNotificationPort implements NotificationPort {
   }
 }
 
-class FakeProfileRepository implements ProfileRepositoryPort {
-  public profiles: Map<string, Profile> = new Map();
-
-  async save(profile: Profile): Promise<void> {
-    this.profiles.set(profile.id, profile);
-  }
-
-  async findById(id: ProfileId): Promise<Profile | null> {
-    return this.profiles.get(id) ?? null;
-  }
-}
-
 class FakeOpportunityRepository implements Partial<OpportunityRepositoryPort> {
   public opportunities: Map<string, Opportunity> = new Map();
 
@@ -132,7 +120,7 @@ class FakeOpportunityRepository implements Partial<OpportunityRepositoryPort> {
 describe('ReviewFollowUpUseCase', () => {
   let alertRepo: FakeAlertRepository;
   let notificationPort: FakeNotificationPort;
-  let profileRepo: FakeProfileRepository;
+  let profileRepo: InMemoryProfileRepository;
   let opportunityRepo: FakeOpportunityRepository;
   let useCase: ReviewFollowUpUseCase;
 
@@ -192,7 +180,7 @@ describe('ReviewFollowUpUseCase', () => {
   beforeEach(() => {
     alertRepo = new FakeAlertRepository();
     notificationPort = new FakeNotificationPort();
-    profileRepo = new FakeProfileRepository();
+    profileRepo = new InMemoryProfileRepository();
     opportunityRepo = new FakeOpportunityRepository();
 
     profileRepo.profiles.set(sampleProfile.id, sampleProfile);

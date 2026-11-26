@@ -427,7 +427,6 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
 
     it('POST /profiles creates a new contractor profile with canonicalized departments and notification preferences', async () => {
       const profilePayload = {
-        ownerId: 'user-e2e-contractor-01',
         name: 'Tech & AI Solutions SAS',
         contactEmail: 'licitaciones@techai.co',
         alertsEnabled: true,
@@ -473,7 +472,6 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
 
     it('POST /profiles rejects unknown departments with 400 (Zod)', async () => {
       const invalidPayload = {
-        ownerId: 'user-invalid-dept',
         sector: 'Consultoría',
         capabilities: [],
         preferences: {
@@ -495,7 +493,6 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
 
     it('POST /profiles rejects payload when amountRange min > max with 400 (Zod)', async () => {
       const invalidPayload = {
-        ownerId: 'user-invalid',
         sector: 'Construcción',
         capabilities: [],
         preferences: {
@@ -518,7 +515,6 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
 
     it('POST /profiles rejects invalid contactEmail with 400', async () => {
       const invalidPayload = {
-        ownerId: 'user-invalid-email',
         contactEmail: 'not-an-email',
         sector: 'Tecnología',
         capabilities: [],
@@ -596,7 +592,6 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
 
     it('PUT /profiles/:id replaces profile and returns updated entity', async () => {
       const updatedPayload = {
-        ownerId: 'user-e2e-contractor-01',
         name: 'Tech & AI Solutions Colombia SAS',
         contactEmail: 'gerencia@techai.co',
         alertsEnabled: false,
@@ -678,7 +673,6 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
         .post('/profiles')
         .set('Authorization', `Bearer ${authToken}`)
         .send({
-          ownerId: 'user-rec-test',
           sector: 'Tecnología',
           capabilities: [{ name: 'Software', yearsOfExperience: 3 }],
           preferences: {
