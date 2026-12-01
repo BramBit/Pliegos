@@ -209,6 +209,7 @@ describe('SyncOpportunitiesUseCase', () => {
   let fakeLogger: LoggerService & { logs: string[]; errors: string[] };
   let useCase: SyncOpportunitiesUseCase;
 
+  const now = new Date('2026-10-16T12:00:00.000Z');
   const sourceSample: SourceOpportunity = {
     externalId: 'CO1.REQ.2577563',
     humanReference: 'EDP-545-2022',
@@ -285,7 +286,6 @@ describe('SyncOpportunitiesUseCase', () => {
 
   it('ingests new opportunities in one batch per page, updates watermark, and logs one summary line', async () => {
     fakeSource.unknownStatusLabels = ['EstadoRaro', 'EstadoRaro'];
-    const now = new Date('2026-10-16T12:00:00.000Z');
     const result = await useCase.execute({ now });
 
     expect(result.ok).toBe(true);
@@ -319,8 +319,6 @@ describe('SyncOpportunitiesUseCase', () => {
   });
 
   it('second run over the same fixture gives created = 0 and updated = 0, using since = watermark minus 1 day', async () => {
-    const now = new Date('2026-10-16T12:00:00.000Z');
-
     // First run
     const first = await useCase.execute({ now });
     expect(first.ok && first.value.created).toBe(1);
@@ -343,7 +341,7 @@ describe('SyncOpportunitiesUseCase', () => {
   });
 
   it('a changed closingDate gives updated = 1 with one Change marked material: true', async () => {
-    await useCase.execute({});
+    await useCase.execute({ now });
     expect(fakeRepo.opportunities.size).toBe(1);
 
     // Change only closingDate
@@ -353,7 +351,7 @@ describe('SyncOpportunitiesUseCase', () => {
     };
     fakeSource.processes = [amendedSource];
 
-    const result = await useCase.execute({});
+    const result = await useCase.execute({ now });
 
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -380,12 +378,12 @@ describe('SyncOpportunitiesUseCase', () => {
   });
 
   it('enqueues re-analysis when title, description, or entity changed, but not on status/closingDate change', async () => {
-    await useCase.execute({});
+    await useCase.execute({ now });
     expect(fakeQueue.queuedOpportunityIds).toHaveLength(1);
 
     // Status change alone (still recommendable) -> does not enqueue
     fakeSource.processes = [{ ...sourceSample, status: 'Amended' }];
-    await useCase.execute({});
+    await useCase.execute({ now });
     expect(fakeQueue.queuedOpportunityIds).toHaveLength(1);
 
     // Description change on recommendable opportunity -> enqueues
@@ -396,7 +394,7 @@ describe('SyncOpportunitiesUseCase', () => {
         description: 'Descripción actualizada con nuevos servidores GPU',
       },
     ];
-    await useCase.execute({});
+    await useCase.execute({ now });
     expect(fakeQueue.queuedOpportunityIds).toHaveLength(2);
   });
 
@@ -419,7 +417,7 @@ describe('SyncOpportunitiesUseCase', () => {
         closingDate: new Date('2020-01-01T00:00:00.000Z'),
       },
     ];
-    await useCase.execute({});
+    await useCase.execute({ now });
     // None of these should be enqueued for analysis
     expect(fakeQueue.queuedOpportunityIds).toHaveLength(0);
   });
@@ -520,7 +518,7 @@ describe('SyncOpportunitiesUseCase', () => {
   });
 
   it('never triggers LLM summarization during sync (enqueues embed-only jobs with summarize: false)', async () => {
-    const result = await useCase.execute({});
+    const result = await useCase.execute({ now });
     expect(result.ok).toBe(true);
     expect(fakeQueue.queuedJobs).toHaveLength(1);
     expect(fakeQueue.queuedJobs[0].summarize).toBe(false);
