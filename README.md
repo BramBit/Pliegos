@@ -183,6 +183,10 @@ Estructura de `src/modules`:
 - Límite global de 120 solicitudes por minuto por IP, 10 por minuto en `/auth/*` y bloqueo de login tras 5 intentos fallidos en 15 minutos.
 - `helmet`, CORS restringido por lista (`CORS_ORIGINS`) y rechazo del secreto JWT de plantilla en producción.
 
+La API usa por defecto la IP de la conexión directa. Detrás de un proxy, configura `TRUSTED_PROXY_IPS` con las direcciones IPv4 o IPv6 exactas de los proxies administrados, separadas por comas. Express evalúa la cadena desde la conexión hacia el cliente y se detiene en el primer salto que no figura en la lista. El proxy de entrada debe reemplazar el `X-Forwarded-For` recibido y cada proxy interno debe añadir la IP de su interlocutor. Restringe el acceso a través de las direcciones de confianza a esos proxies.
+
+Una IP seleccionada inválida devuelve `400`. `X-Real-IP` queda fuera de la resolución. Ambos controles de frecuencia agrupan IPv6 por prefijo `/64` y tratan las direcciones IPv4 mapeadas en IPv6 como IPv4.
+
 ---
 
 ## Calidad y verificación

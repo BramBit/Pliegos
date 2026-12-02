@@ -1,10 +1,12 @@
 import { INestApplication } from '@nestjs/common';
+import { ExpressAdapter } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { configureCors } from './config/env';
 
 export interface SetupSecurityOptions {
   nodeEnv?: string;
   corsOrigins?: string;
+  trustedProxyIps?: string[];
 }
 
 /**
@@ -19,14 +21,10 @@ export function setupSecurity(
 ): void {
   app.use(helmet());
 
-  const httpAdapter = app.getHttpAdapter() as any;
-  if (typeof httpAdapter?.getInstance === 'function') {
-    const instance = httpAdapter.getInstance();
-    if (typeof instance?.set === 'function') {
-      instance.set('trust proxy', true);
-    }
-  }
-  if (typeof httpAdapter?.useBodyParser === 'function') {
+  const httpAdapter = app.getHttpAdapter();
+  if (httpAdapter instanceof ExpressAdapter) {
+    const proxies = options?.trustedProxyIps;
+    httpAdapter.set('trust proxy', proxies?.length ? proxies : false);
     httpAdapter.useBodyParser('json', false, { limit: '100kb' });
     httpAdapter.useBodyParser('urlencoded', false, {
       extended: true,

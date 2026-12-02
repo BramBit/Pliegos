@@ -32,7 +32,11 @@ async function bootstrap() {
 
   const logger = new Logger('Bootstrap');
 
-  setupSecurity(app, { nodeEnv: env.NODE_ENV, corsOrigins: env.CORS_ORIGINS });
+  setupSecurity(app, {
+    nodeEnv: env.NODE_ENV,
+    corsOrigins: env.CORS_ORIGINS,
+    trustedProxyIps: env.TRUSTED_PROXY_IPS,
+  });
   setupSwaggerAndScalar(app);
 
   const port = env.PORT;

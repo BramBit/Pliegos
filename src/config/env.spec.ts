@@ -41,6 +41,28 @@ describe('loadEnv', () => {
     expect(env.SMTP_SECURE).toBe(false);
     expect(env.SCAN_DEADLINES_CRON).toBe('30 07 * * *');
     expect(env.RECOMMEND_DEADLINE_ALERTS).toBe(false);
+    expect(env.TRUSTED_PROXY_IPS).toEqual([]);
+  });
+
+  it('accepts an explicit list of trusted IPv4 and IPv6 addresses', () => {
+    const env = loadEnv({
+      ...validEnv,
+      TRUSTED_PROXY_IPS: ' 192.0.2.10, 2001:db8::10 ',
+    });
+    expect(env.TRUSTED_PROXY_IPS).toEqual(['192.0.2.10', '2001:db8::10']);
+  });
+
+  it.each([
+    'true',
+    '1',
+    'loopback',
+    '192.0.2.0/24',
+    '192.0.2.10,',
+    'fe80::1%eth0',
+  ])('rejects invalid proxy configuration %s', (TRUSTED_PROXY_IPS) => {
+    expect(() => loadEnv({ ...validEnv, TRUSTED_PROXY_IPS })).toThrow(
+      /TRUSTED_PROXY_IPS/,
+    );
   });
 
   it('coerces numeric values', () => {

@@ -15,6 +15,7 @@ import { AdminModule } from './modules/admin/admin.module';
 import { HealthModule } from './modules/health/health.module';
 import { GlobalExceptionFilter } from './modules/shared/infrastructure/http/global-exception.filter';
 import { RequestIdMiddleware } from './modules/shared/infrastructure/http/request-id.middleware';
+import { resolveSecurityIp } from './modules/shared/infrastructure/http/security-ip';
 
 @Module({
   imports: [
@@ -32,13 +33,10 @@ import { RequestIdMiddleware } from './modules/shared/infrastructure/http/reques
         },
       }),
     }),
-    ThrottlerModule.forRoot([
-      {
-        name: 'default',
-        ttl: 60000,
-        limit: 120,
-      },
-    ]),
+    ThrottlerModule.forRoot({
+      getTracker: resolveSecurityIp,
+      throttlers: [{ name: 'default', ttl: 60000, limit: 120 }],
+    }),
     DatabaseModule,
     AuthModule,
     OpportunityModule,

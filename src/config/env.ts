@@ -1,5 +1,6 @@
 import { Global, Module, Provider } from '@nestjs/common';
 import * as fs from 'node:fs';
+import { isIP } from 'node:net';
 import * as path from 'node:path';
 import { z } from 'zod';
 
@@ -15,6 +16,15 @@ const httpUrl = z
   .regex(/^https?:\/\/.+/, 'must be an http:// or https:// URL');
 const port = z.coerce.number().int().min(1).max(65535);
 const positiveInt = z.coerce.number().int().positive();
+const trustedProxyIps = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value.trim() === '' ? [] : value.split(',').map((ip) => ip.trim()),
+  )
+  .refine((ips) => ips.every((ip) => isIP(ip) !== 0 && !ip.includes('%')), {
+    message: 'must be an empty value or a comma-separated list of IP literals',
+  });
 
 export const INSECURE_JWT_SECRETS = [
   'development-jwt-secret-key-must-be-at-least-32-characters-long',
@@ -61,6 +71,7 @@ const envSchema = z.object({
 
   MAX_PROFILES_PER_USER: positiveInt.default(5),
   CORS_ORIGINS: z.string().default(''),
+  TRUSTED_PROXY_IPS: trustedProxyIps,
 
   SMTP_HOST: nonEmpty.default('localhost'),
   SMTP_PORT: port.default(1025),
