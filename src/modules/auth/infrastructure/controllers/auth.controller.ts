@@ -25,11 +25,10 @@ import {
 } from '../../domain/ports/user.repository.port';
 import { asUserId } from '../../../shared/domain/typed-id';
 
-interface RequestLike {
-  ip?: string;
-  socket?: { remoteAddress?: string };
-  headers?: Record<string, string | string[] | undefined>;
-}
+import {
+  RequestWithClientIp,
+  resolveSecurityIp,
+} from '../../../shared/infrastructure/http/security-ip';
 import { ZodValidationPipe } from '../../../shared/infrastructure/http/zod-validation.pipe';
 import { ErrorEnvelopeDto } from '../../../shared/infrastructure/http/response.dtos';
 import {
@@ -148,21 +147,12 @@ export class AuthController {
   })
   async login(
     @Body(new ZodValidationPipe(loginSchema)) body: LoginDto,
-    @Req() req: RequestLike,
+    @Req() req: RequestWithClientIp,
   ): Promise<AuthTokensResponseDto> {
-    const rawForwarded = req.headers?.['x-forwarded-for'];
-    const forwardedIp = Array.isArray(rawForwarded)
-      ? rawForwarded[0]
-      : rawForwarded;
-    const ip =
-      forwardedIp?.split(',')[0]?.trim() ||
-      req.ip ||
-      req.socket?.remoteAddress ||
-      '127.0.0.1';
     return this.loginUseCase.execute({
       email: body.email,
       password: body.password,
-      ip,
+      ip: resolveSecurityIp(req),
     });
   }
 

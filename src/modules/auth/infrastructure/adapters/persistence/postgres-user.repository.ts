@@ -4,6 +4,7 @@ import {
   UserRepositoryPort,
   CreateUserProps,
   CreateRefreshTokenProps,
+  RotateRefreshTokenProps,
 } from '../../../domain/ports/user.repository.port';
 import {
   User,
@@ -87,6 +88,36 @@ export class PostgresUserRepository implements UserRepositoryPort {
     ]);
     if (res.rows.length === 0) return null;
     return this.mapRefreshTokenRow(res.rows[0]);
+  }
+
+  async rotateRefreshToken(props: RotateRefreshTokenProps): Promise<boolean> {
+    // Lock the active row before checking expiry against the database clock.
+    const result = await this.pool.query(
+      `
+        WITH candidate AS MATERIALIZED (
+          SELECT id, expires_at FROM refresh_tokens
+          WHERE id = $1 AND token_hash = $2 AND user_id = $3
+            AND revoked_at IS NULL
+          FOR UPDATE
+        ), consumed AS (
+          UPDATE refresh_tokens AS token
+          SET revoked_at = clock_timestamp()
+          FROM candidate
+          WHERE token.id = candidate.id AND candidate.expires_at > clock_timestamp()
+          RETURNING token.user_id
+        )
+        INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+        SELECT user_id, $4, $5 FROM consumed;
+      `,
+      [
+        props.currentTokenId,
+        props.currentTokenHash,
+        props.userId,
+        props.nextTokenHash,
+        props.nextExpiresAt,
+      ],
+    );
+    return result.rowCount === 1;
   }
 
   async revokeRefreshToken(tokenHash: string): Promise<boolean> {

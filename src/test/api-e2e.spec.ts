@@ -4,6 +4,7 @@ import { seedOpportunity, seedProfile } from '../modules/shared/testing/seed';
 import { requireTestDatabaseUrl } from '../modules/shared/testing/test-database-url';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { getStorageToken, ThrottlerStorageService } from '@nestjs/throttler';
 import supertest from 'supertest';
 const request = ((supertest as any).default || supertest) as typeof supertest;
 import { Pool } from 'pg';
@@ -39,11 +40,18 @@ import {
   asOpportunityId,
   asProfileId,
   asRecommendationId,
+  asUserId,
 } from '../modules/shared/domain/typed-id';
 import { createRecommendation } from '../modules/recommendation/domain/entities/recommendation.entity';
 import { createRelevanceScore } from '../modules/opportunity/domain/value-objects/relevance-score.vo';
 import { HashEmbedder } from '../modules/shared/testing/hash-embedder';
 import { JwtService } from '@nestjs/jwt';
+import {
+  USER_REPOSITORY_PORT,
+  UserRepositoryPort,
+} from '../modules/auth/domain/ports/user.repository.port';
+import { hashToken } from '../modules/auth/infrastructure/security/token-hasher';
+import { LoginThrottlerService } from '../modules/auth/infrastructure/security/login-throttler.service';
 import { listOpportunitiesQuerySchema } from '../modules/opportunity/infrastructure/controllers/dtos/search-opportunities.dto';
 
 describe('Pliegos Phase 1 REST Surface (E2E)', () => {
@@ -55,6 +63,12 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
   let jwtService: JwtService;
   let authToken: string;
   let expiredToken: string;
+
+  beforeEach(() => {
+    // Keep both limits active within a test without sharing counters across scenarios.
+    app.get<ThrottlerStorageService>(getStorageToken()).onApplicationShutdown();
+    app.get(LoginThrottlerService).reset();
+  });
 
   beforeAll(async () => {
     const testDbUrl = requireTestDatabaseUrl();
@@ -1124,7 +1138,7 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
       expect(wrongPassRes.body.message).toBe('Invalid email or password');
     });
 
-    it('POST /auth/login throttles after 5 failed attempts per email and IP with 429', async () => {
+    it('POST /auth/login throttles after 5 failed attempts from the same peer despite forwarded headers', async () => {
       const throttledEmail = 'throttled.target@pliegos.com';
       // Register user first
       await request(app.getHttpServer())
@@ -1136,15 +1150,18 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
       for (let i = 0; i < 5; i++) {
         await request(app.getHttpServer())
           .post('/auth/login')
-          .set('X-Forwarded-For', '192.168.100.50')
-          .send({ email: throttledEmail, password: 'WrongPassword123!' })
+          .set('X-Forwarded-For', `192.0.2.${10 + i}`)
+          .send({
+            email: `unknown${i}@example.test`,
+            password: 'WrongPassword123!',
+          })
           .expect(401);
       }
 
       // 6th attempt should be blocked with 429
       const throttledRes = await request(app.getHttpServer())
         .post('/auth/login')
-        .set('X-Forwarded-For', '192.168.100.50')
+        .set('X-Forwarded-For', '198.51.100.10')
         .send({ email: throttledEmail, password: 'ValidPassword123!' })
         .expect(429);
 
@@ -1197,6 +1214,61 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
 
       expect(secondRefreshRes.body.accessToken).toBeDefined();
       authRefreshToken = secondRefreshRes.body.refreshToken;
+    });
+
+    it('POST /auth/refresh allows exactly one successful rotation for concurrent requests', async () => {
+      const client = request(app.getHttpServer());
+      const responses = await Promise.all(
+        [1, 2].map(() =>
+          client.post('/auth/refresh').send({ refreshToken: authRefreshToken }),
+        ),
+      );
+      expect(responses.map(({ status }) => status).sort()).toEqual([200, 401]);
+      const [accepted] = responses.filter(({ status }) => status === 200);
+      const [rejected] = responses.filter(({ status }) => status === 401);
+      expect(rejected.body).not.toHaveProperty('accessToken');
+      expect(rejected.body).not.toHaveProperty('refreshToken');
+      expect(accepted.body).toEqual({
+        accessToken: expect.any(String),
+        refreshToken: expect.any(String),
+      });
+      expect(accepted.body.refreshToken).not.toBe(authRefreshToken);
+      authRefreshToken = accepted.body.refreshToken;
+    });
+
+    it('POST /auth/refresh returns 401 for an expired token', async () => {
+      const expiredRefreshToken = 'expired-refresh-token-fixture';
+      const users = app.get<UserRepositoryPort>(USER_REPOSITORY_PORT);
+      await users.createRefreshToken({
+        userId: asUserId(registeredUserId),
+        tokenHash: hashToken(expiredRefreshToken),
+        expiresAt: new Date(0),
+      });
+
+      const response = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .send({ refreshToken: expiredRefreshToken })
+        .expect(401);
+      expect(response.body.message).toBe('Refresh token has expired');
+    });
+
+    it('POST /auth/refresh returns a generic 500 on a failed rotation write', async () => {
+      const users = app.get<UserRepositoryPort>(USER_REPOSITORY_PORT);
+      const write = jest
+        .spyOn(users, 'rotateRefreshToken')
+        .mockRejectedValueOnce(new Error('Simulated rotation storage failure'));
+      try {
+        const response = await request(app.getHttpServer())
+          .post('/auth/refresh')
+          .send({ refreshToken: authRefreshToken })
+          .expect(500);
+        expect(response.body.message).toBe('An unexpected error occurred');
+        expect(response.body).not.toHaveProperty('accessToken');
+        expect(response.body).not.toHaveProperty('refreshToken');
+        expect(write).toHaveBeenCalledTimes(1);
+      } finally {
+        write.mockRestore();
+      }
     });
 
     it('POST /auth/logout revokes refresh token so subsequent refresh fails with 401', async () => {
@@ -1577,7 +1649,6 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
       // Register a normal user (role: 'user')
       await request(app.getHttpServer())
         .post('/auth/register')
-        .set('X-Forwarded-For', '10.0.0.99')
         .send({
           email: 'normal.user.hardening@pliegos.test',
           password: 'Password12345!',
@@ -1586,7 +1657,6 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
 
       const login = await request(app.getHttpServer())
         .post('/auth/login')
-        .set('X-Forwarded-For', '10.0.0.99')
         .send({
           email: 'normal.user.hardening@pliegos.test',
           password: 'Password12345!',

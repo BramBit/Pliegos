@@ -36,32 +36,30 @@ export class RefreshTokenUseCase {
       throw new UnauthorizedException('Refresh token has already been revoked');
     }
 
-    if (storedToken.expiresAt.getTime() < Date.now()) {
+    if (storedToken.expiresAt.getTime() <= Date.now()) {
       throw new UnauthorizedException('Refresh token has expired');
     }
-
-    // Rotation: revoke the old token immediately
-    await this.userRepository.revokeRefreshToken(tokenHash);
 
     const user = await this.userRepository.findById(storedToken.userId);
     if (!user) {
       throw new UnauthorizedException('User no longer exists');
     }
 
-    // Issue new access token and new refresh token
+    const newRawRefreshToken = generateRefreshTokenString();
+    const rotated = await this.userRepository.rotateRefreshToken({
+      currentTokenId: storedToken.id,
+      currentTokenHash: tokenHash,
+      userId: user.id,
+      nextTokenHash: hashToken(newRawRefreshToken),
+      nextExpiresAt: new Date(Date.now() + SEVEN_DAYS_MS),
+    });
+    if (!rotated) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
     const accessToken = await this.jwtService.signAsync({
       sub: user.id,
       role: user.role,
-    });
-
-    const newRawRefreshToken = generateRefreshTokenString();
-    const newTokenHash = hashToken(newRawRefreshToken);
-    const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS);
-
-    await this.userRepository.createRefreshToken({
-      userId: user.id,
-      tokenHash: newTokenHash,
-      expiresAt,
     });
 
     return {
