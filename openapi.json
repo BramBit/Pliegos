@@ -644,8 +644,23 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Listar perfiles del contratista autenticado",
         "tags": [
           "Profiles"
@@ -660,7 +675,25 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConfigureProfileDto"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfigureProfileDto"
+                  }
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "profileId"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "ownerId"
+                      ]
+                    }
+                  ]
+                }
               }
             }
           }
@@ -685,8 +718,23 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Crear perfil de contratista",
         "tags": [
           "Profiles"
@@ -720,6 +768,16 @@
               }
             }
           },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
           "404": {
             "description": "El perfil solicitado no existe",
             "content": {
@@ -731,6 +789,11 @@
             }
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Obtener un perfil por ID",
         "tags": [
           "Profiles"
@@ -756,7 +819,25 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConfigureProfileDto"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfigureProfileDto"
+                  }
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "profileId"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "ownerId"
+                      ]
+                    }
+                  ]
+                }
               }
             }
           }
@@ -782,6 +863,16 @@
               }
             }
           },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
           "404": {
             "description": "El perfil a actualizar no existe",
             "content": {
@@ -793,6 +884,11 @@
             }
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Reemplazar perfil de contratista",
         "tags": [
           "Profiles"
@@ -817,6 +913,16 @@
           "204": {
             "description": "Perfil eliminado exitosamente"
           },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
           "404": {
             "description": "El perfil no existe",
             "content": {
@@ -828,6 +934,11 @@
             }
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Eliminar un perfil de contratista",
         "tags": [
           "Profiles"
@@ -2634,16 +2745,6 @@
       "ConfigureProfileDto": {
         "type": "object",
         "properties": {
-          "profileId": {
-            "type": "string",
-            "description": "ID único del perfil en caso de actualización (omite para generar uno nuevo automáticamente)",
-            "example": "d9b2d63d-a232-4d2c-8cb4-e5e6b72a44f1"
-          },
-          "ownerId": {
-            "type": "string",
-            "description": "Identificador del usuario propietario del perfil (provisto automáticamente del token)",
-            "example": "user-empresa-123"
-          },
           "name": {
             "type": "object",
             "description": "Nombre comercial o razón social del contratista",
@@ -2687,6 +2788,7 @@
             ]
           }
         },
+        "description": "El servidor asigna el identificador y determina el propietario. Enviar profileId u ownerId en el cuerpo produce un error 400.",
         "required": [
           "sector",
           "capabilities",

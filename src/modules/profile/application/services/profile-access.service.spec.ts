@@ -27,10 +27,11 @@ describe('ProfileAccessService', () => {
 
   beforeEach(() => {
     mockRepo = {
-      save: jest.fn(),
+      create: jest.fn(),
+      updateOwned: jest.fn(),
       findById: jest.fn(),
       findByOwner: jest.fn(),
-      delete: jest.fn(),
+      deleteOwned: jest.fn(),
     };
     service = new ProfileAccessService(mockRepo);
   });

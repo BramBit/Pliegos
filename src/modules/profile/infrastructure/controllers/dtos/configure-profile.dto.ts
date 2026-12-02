@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger';
 import { z } from 'zod';
 import { canonicalizeDepartment } from '../../../domain/value-objects/colombian-departments';
 
@@ -39,8 +39,8 @@ export const profilePreferencesSchema = z.object({
 });
 
 export const configureProfileSchema = z.object({
-  profileId: z.string().uuid().optional(),
-  ownerId: z.string().min(1).optional(),
+  profileId: z.never().optional(),
+  ownerId: z.never().optional(),
   name: z.string().trim().min(1).optional().nullable(),
   contactEmail: z.string().trim().email().optional().nullable(),
   alertsEnabled: z.boolean().default(true),
@@ -102,21 +102,11 @@ export class ProfilePreferencesDto {
   departments!: string[];
 }
 
+@ApiSchema({
+  description:
+    'El servidor asigna el identificador y determina el propietario. Enviar profileId u ownerId en el cuerpo produce un error 400.',
+})
 export class ConfigureProfileDto {
-  @ApiPropertyOptional({
-    description:
-      'ID único del perfil en caso de actualización (omite para generar uno nuevo automáticamente)',
-    example: 'd9b2d63d-a232-4d2c-8cb4-e5e6b72a44f1',
-  })
-  profileId?: string;
-
-  @ApiPropertyOptional({
-    description:
-      'Identificador del usuario propietario del perfil (provisto automáticamente del token)',
-    example: 'user-empresa-123',
-  })
-  ownerId?: string;
-
   @ApiPropertyOptional({
     description: 'Nombre comercial o razón social del contratista',
     example: 'Tech Solutions SAS',

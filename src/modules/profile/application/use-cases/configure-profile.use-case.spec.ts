@@ -2,37 +2,14 @@ import { ConfigureProfileUseCase } from './configure-profile.use-case';
 import { GetProfileByIdUseCase } from './get-profile-by-id.use-case';
 import { GetProfilesByOwnerUseCase } from './get-profiles-by-owner.use-case';
 import { DeleteProfileUseCase } from './delete-profile.use-case';
-import { ProfileRepositoryPort } from '../../domain/ports/profile.repository.port';
+import { InMemoryProfileRepository } from '../../testing/in-memory-profile.repository';
 import { Profile } from '../../domain/entities/profile.entity';
 import {
   ProfileId,
-  UserId,
   asProfileId,
   asUserId,
 } from '../../../shared/domain/typed-id';
 import { RecommendationRefreshQueuePort } from '../../../recommendation/domain/ports/recommendation-refresh-queue.port';
-
-class FakeProfileRepository implements ProfileRepositoryPort {
-  public storage: Map<string, Profile> = new Map();
-
-  async save(profile: Profile): Promise<void> {
-    this.storage.set(profile.id, profile);
-  }
-
-  async findById(id: ProfileId): Promise<Profile | null> {
-    return this.storage.get(id) ?? null;
-  }
-
-  async findByOwner(ownerId: UserId): Promise<Profile[]> {
-    return Array.from(this.storage.values()).filter(
-      (p) => p.ownerId === ownerId,
-    );
-  }
-
-  async delete(id: ProfileId): Promise<boolean> {
-    return this.storage.delete(id);
-  }
-}
 
 class FakeRefreshQueue implements RecommendationRefreshQueuePort {
   public enqueued: ProfileId[] = [];
@@ -43,7 +20,7 @@ class FakeRefreshQueue implements RecommendationRefreshQueuePort {
 }
 
 describe('Profile Use Cases', () => {
-  let repository: FakeProfileRepository;
+  let repository: InMemoryProfileRepository;
   let refreshQueue: FakeRefreshQueue;
   let useCase: ConfigureProfileUseCase;
   let getByIdUseCase: GetProfileByIdUseCase;
@@ -67,7 +44,7 @@ describe('Profile Use Cases', () => {
   };
 
   beforeEach(() => {
-    repository = new FakeProfileRepository();
+    repository = new InMemoryProfileRepository();
     refreshQueue = new FakeRefreshQueue();
     useCase = new ConfigureProfileUseCase(repository, refreshQueue);
     getByIdUseCase = new GetProfileByIdUseCase(repository);
@@ -77,10 +54,7 @@ describe('Profile Use Cases', () => {
 
   describe('ConfigureProfileUseCase', () => {
     it('creates and saves a new Profile with canonicalized departments and enqueues refresh', async () => {
-      const result = await useCase.execute({
-        profileId: null,
-        data: validProfileData,
-      });
+      const result = await useCase.create(validProfileData);
 
       expect(result.ok).toBe(true);
       if (result.ok) {
@@ -92,24 +66,46 @@ describe('Profile Use Cases', () => {
           'Antioquia',
           'Bogotá D.C.',
         ]);
-        expect(repository.storage.has(result.value.id)).toBe(true);
+        expect(repository.profiles.has(result.value.id)).toBe(true);
         expect(refreshQueue.enqueued).toContain(result.value.id);
       }
     });
 
     it('updates profile using provided profileId', async () => {
       const customId = asProfileId('profile-custom-1');
-      const result = await useCase.execute({
-        profileId: customId,
-        data: validProfileData,
-      });
+      await repository.create({ ...validProfileData, id: customId });
+      const result = await useCase.update(customId, validProfileData);
 
       expect(result.ok).toBe(true);
       if (result.ok) {
         expect(result.value.id).toBe(customId);
-        expect(repository.storage.get(customId)).toEqual(result.value);
+        expect(repository.profiles.get(customId)).toEqual(result.value);
         expect(refreshQueue.enqueued).toContain(customId);
       }
+    });
+
+    it('rejects foreign and missing updates and deletes without changing stored profiles or enqueuing refreshes', async () => {
+      const profile = { ...validProfileData, id: asProfileId('existing') };
+      await repository.create(profile);
+      const otherOwner = asUserId('user-b');
+      for (const id of [profile.id, asProfileId('missing')]) {
+        const update = await useCase.update(id, {
+          ...validProfileData,
+          ownerId: otherOwner,
+        });
+        const deletion = await deleteUseCase.execute({
+          profileId: id,
+          ownerId: otherOwner,
+        });
+        for (const result of [update, deletion]) {
+          expect(result).toMatchObject({
+            ok: false,
+            error: { type: 'ProfileNotFoundError' },
+          });
+        }
+      }
+      expect([...repository.profiles.values()]).toEqual([profile]);
+      expect(refreshQueue.enqueued).toEqual([]);
     });
 
     it('returns ValidationError when required fields are missing', async () => {
@@ -118,17 +114,14 @@ describe('Profile Use Cases', () => {
         sector: '',
       };
 
-      const result = await useCase.execute({
-        profileId: null,
-        data: invalidData,
-      });
+      const result = await useCase.create(invalidData);
 
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.error.type).toBe('ValidationError');
         expect(result.error.fields).toContain('sector');
       }
-      expect(repository.storage.size).toBe(0);
+      expect(repository.profiles.size).toBe(0);
       expect(refreshQueue.enqueued).toHaveLength(0);
     });
 
@@ -141,10 +134,7 @@ describe('Profile Use Cases', () => {
         },
       };
 
-      const result = await useCase.execute({
-        profileId: null,
-        data: invalidData,
-      });
+      const result = await useCase.create(invalidData);
 
       expect(result.ok).toBe(false);
       if (!result.ok) {
@@ -161,24 +151,15 @@ describe('Profile Use Cases', () => {
       );
 
       // 1st profile -> success
-      const res1 = await limitedUseCase.execute({
-        profileId: null,
-        data: validProfileData,
-      });
+      const res1 = await limitedUseCase.create(validProfileData);
       expect(res1.ok).toBe(true);
 
       // 2nd profile -> success
-      const res2 = await limitedUseCase.execute({
-        profileId: null,
-        data: validProfileData,
-      });
+      const res2 = await limitedUseCase.create(validProfileData);
       expect(res2.ok).toBe(true);
 
       // 3rd profile -> rejected
-      const res3 = await limitedUseCase.execute({
-        profileId: null,
-        data: validProfileData,
-      });
+      const res3 = await limitedUseCase.create(validProfileData);
       expect(res3.ok).toBe(false);
       if (!res3.ok) {
         expect(res3.error.type).toBe('ValidationError');
@@ -187,9 +168,9 @@ describe('Profile Use Cases', () => {
 
       // Updating an existing profile succeeds and does not increment count
       if (res1.ok) {
-        const updateRes = await limitedUseCase.execute({
-          profileId: res1.value.id,
-          data: { ...validProfileData, name: 'Updated Name' },
+        const updateRes = await limitedUseCase.update(res1.value.id, {
+          ...validProfileData,
+          name: 'Updated Name',
         });
         expect(updateRes.ok).toBe(true);
       }
@@ -199,7 +180,7 @@ describe('Profile Use Cases', () => {
   describe('GetProfileByIdUseCase', () => {
     it('returns profile when found and ProfileNotFoundError when not', async () => {
       const id = asProfileId('p-1');
-      await useCase.execute({ profileId: id, data: validProfileData });
+      await repository.create({ ...validProfileData, id: id });
 
       const found = await getByIdUseCase.execute({ profileId: id });
       expect(found.ok).toBe(true);
@@ -218,10 +199,11 @@ describe('Profile Use Cases', () => {
     it('returns all profiles for a given owner', async () => {
       const id1 = asProfileId('p-1');
       const id2 = asProfileId('p-2');
-      await useCase.execute({ profileId: id1, data: validProfileData });
-      await useCase.execute({
-        profileId: id2,
-        data: { ...validProfileData, ownerId: asUserId('other-user') },
+      await repository.create({ ...validProfileData, id: id1 });
+      await repository.create({
+        id: id2,
+        ...validProfileData,
+        ownerId: asUserId('other-user'),
       });
 
       const owned = await getByOwnerUseCase.execute({
@@ -238,13 +220,19 @@ describe('Profile Use Cases', () => {
   describe('DeleteProfileUseCase', () => {
     it('deletes existing profile and returns ProfileNotFoundError if not exists', async () => {
       const id = asProfileId('p-delete-test');
-      await useCase.execute({ profileId: id, data: validProfileData });
+      await repository.create({ ...validProfileData, id: id });
 
-      const del = await deleteUseCase.execute({ profileId: id });
+      const del = await deleteUseCase.execute({
+        profileId: id,
+        ownerId: validProfileData.ownerId,
+      });
       expect(del.ok).toBe(true);
-      expect(repository.storage.has(id)).toBe(false);
+      expect(repository.profiles.has(id)).toBe(false);
 
-      const delAgain = await deleteUseCase.execute({ profileId: id });
+      const delAgain = await deleteUseCase.execute({
+        profileId: id,
+        ownerId: validProfileData.ownerId,
+      });
       expect(delAgain.ok).toBe(false);
       if (!delAgain.ok) {
         expect(delAgain.error.type).toBe('ProfileNotFoundError');

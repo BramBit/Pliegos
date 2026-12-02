@@ -3,7 +3,7 @@ import {
   RefreshRecommendationsUseCase,
   REFRESH_CANDIDATE_POOL_SIZE,
 } from './refresh-recommendations.use-case';
-import { ProfileRepositoryPort } from '../../../profile/domain/ports/profile.repository.port';
+import { InMemoryProfileRepository } from '../../../profile/testing/in-memory-profile.repository';
 import { OpportunityRepositoryPort } from '../../../opportunity/domain/ports/opportunity.repository.port';
 import {
   SearchIndexPort,
@@ -36,18 +36,6 @@ import {
 } from '../../../shared/domain/typed-id';
 import { createMoney } from '../../../opportunity/domain/value-objects/money.vo';
 import { HashEmbedder } from '../../../shared/testing/hash-embedder';
-
-class FakeProfileRepo implements ProfileRepositoryPort {
-  public profiles: Map<string, Profile> = new Map();
-
-  async save(profile: Profile): Promise<void> {
-    this.profiles.set(profile.id, profile);
-  }
-
-  async findById(id: ProfileId): Promise<Profile | null> {
-    return this.profiles.get(id) ?? null;
-  }
-}
 
 class FakeOpportunityRepo implements OpportunityRepositoryPort {
   public opportunities: Opportunity[] = [];
@@ -248,7 +236,7 @@ const mustCreateMoney = (amount: number) => {
 };
 
 describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () => {
-  let profileRepo: FakeProfileRepo;
+  let profileRepo: InMemoryProfileRepository;
   let oppRepo: FakeOpportunityRepo;
   let recRepo: FakeRecommendationRepo;
   let embedder: HashEmbedder;
@@ -308,7 +296,7 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
   };
 
   beforeEach(async () => {
-    profileRepo = new FakeProfileRepo();
+    profileRepo = new InMemoryProfileRepository();
     oppRepo = new FakeOpportunityRepo();
     recRepo = new FakeRecommendationRepo();
     embedder = new HashEmbedder();
@@ -342,7 +330,7 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
   });
 
   it('the read path (GetRecommendationsUseCase) makes zero Ollama calls (embedder.calls == 0) and returns lastRefreshedAt and degraded', async () => {
-    await profileRepo.save(testProfile);
+    await profileRepo.create(testProfile);
     await oppRepo.save(oppHigh);
     await searchIndex.indexOpportunity(oppHigh);
 
@@ -367,7 +355,7 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
   });
 
   it('refreshing twice keeps the same ids and the feedback, reuses profile_embeddings (0 embed calls on 2nd run), and creates no duplicates', async () => {
-    await profileRepo.save(testProfile);
+    await profileRepo.create(testProfile);
     await oppRepo.save(oppHigh);
     await searchIndex.indexOpportunity(oppHigh);
     embedder.calls = 0;
@@ -404,7 +392,7 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
   });
 
   it('deletes stale recommendations outside the top 50 that have no feedback, while keeping rows with feedback', async () => {
-    await profileRepo.save(testProfile);
+    await profileRepo.create(testProfile);
     await oppRepo.save(oppHigh);
     await searchIndex.indexOpportunity(oppHigh);
 
@@ -440,7 +428,7 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
       id: asOpportunityId('opp-medium'),
       categoryCode: 'V1.43231500',
     };
-    await profileRepo.save(testProfile);
+    await profileRepo.create(testProfile);
     await oppRepo.save(oppLow);
     await oppRepo.save(oppMedium);
     await oppRepo.save(oppHigh);
@@ -486,7 +474,7 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
       },
     };
 
-    await profileRepo.save(testProfile);
+    await profileRepo.create(testProfile);
     await oppRepo.save(oppAlreadySummarized);
     await oppRepo.save(oppUnsummarized);
     await oppRepo.save(oppLow);
@@ -562,7 +550,7 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
       amountKnown: true,
     };
 
-    await profileRepo.save(tieredProfile);
+    await profileRepo.create(tieredProfile);
     await oppRepo.save(oppTier1);
     await oppRepo.save(oppTier2);
     await oppRepo.save(oppTier3);
@@ -607,7 +595,7 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
         departments: ['Antioquia'],
       },
     };
-    await profileRepo.save(tieredProfile);
+    await profileRepo.create(tieredProfile);
 
     // Create 60 tier 1 opportunities, 60 tier 2 opportunities, and 30 tier 3 opportunities
     for (let i = 0; i < 60; i++) {

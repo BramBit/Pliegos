@@ -175,38 +175,35 @@ async function main() {
       '─────────────────────────────────────────────────────────────────',
     );
     const profileUseCase = new ConfigureProfileUseCase(profileRepo);
-    const profileResult = await profileUseCase.execute({
-      profileId: null,
-      data: {
-        ownerId: asUserId('user-e2e-01'),
-        sector: 'Tecnologia, Consultoria y Servicios Profesionales',
-        capabilities: [
-          {
-            name: 'Desarrollo e integracion de sistemas',
-            yearsOfExperience: 6,
-          },
-          {
-            name: 'Gestion y consultoria administrativa',
-            yearsOfExperience: 4,
-          },
-        ],
-        preferences: {
-          categoryCodes: [
-            ...(sampleOpp.categoryCode ? [sampleOpp.categoryCode] : []),
-            'V1.80111600',
-            'V1.43230000',
-          ],
-          keywords: [
-            sampleOpp.title.split(' ')[0],
-            'servicios',
-            'gestion',
-            'tecnologia',
-          ],
-          amountRange: { min: 5_000_000, max: 200_000_000 },
-          departments: sampleOpp.location.department
-            ? [sampleOpp.location.department]
-            : [],
+    const profileResult = await profileUseCase.create({
+      ownerId: asUserId('user-e2e-01'),
+      sector: 'Tecnologia, Consultoria y Servicios Profesionales',
+      capabilities: [
+        {
+          name: 'Desarrollo e integracion de sistemas',
+          yearsOfExperience: 6,
         },
+        {
+          name: 'Gestion y consultoria administrativa',
+          yearsOfExperience: 4,
+        },
+      ],
+      preferences: {
+        categoryCodes: [
+          ...(sampleOpp.categoryCode ? [sampleOpp.categoryCode] : []),
+          'V1.80111600',
+          'V1.43230000',
+        ],
+        keywords: [
+          sampleOpp.title.split(' ')[0],
+          'servicios',
+          'gestion',
+          'tecnologia',
+        ],
+        amountRange: { min: 5_000_000, max: 200_000_000 },
+        departments: sampleOpp.location.department
+          ? [sampleOpp.location.department]
+          : [],
       },
     });
 

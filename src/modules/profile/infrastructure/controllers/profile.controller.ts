@@ -10,20 +10,23 @@ import {
   Body,
   HttpCode,
   HttpStatus,
+  UnauthorizedException,
 } from '@nestjs/common';
 import {
   ApiTags,
+  ApiBearerAuth,
+  ApiBody,
+  ApiExtraModels,
+  getSchemaPath,
   ApiOperation,
   ApiResponse,
   ApiParam,
   ApiQuery,
 } from '@nestjs/swagger';
 import { ConfigureProfileUseCase } from '../../application/use-cases/configure-profile.use-case';
-import { GetProfileByIdUseCase } from '../../application/use-cases/get-profile-by-id.use-case';
 import { GetProfilesByOwnerUseCase } from '../../application/use-cases/get-profiles-by-owner.use-case';
 import { DeleteProfileUseCase } from '../../application/use-cases/delete-profile.use-case';
 import { asProfileId, asUserId } from '../../../shared/domain/typed-id';
-import { createProfileNotFoundError } from '../../../shared/domain/errors';
 import {
   ZodValidationPipe,
   uuidParamSchema,
@@ -53,15 +56,35 @@ export const listProfilesQuerySchema = z.object({
 
 export type ListProfilesQuery = z.infer<typeof listProfilesQuerySchema>;
 
+const profileRequest = {
+  schema: {
+    allOf: [{ $ref: getSchemaPath(ConfigureProfileDto) }],
+    not: { anyOf: [{ required: ['profileId'] }, { required: ['ownerId'] }] },
+  },
+};
+
+function authenticatedOwner(user: CurrentUserPayload) {
+  const subject = uuidParamSchema.safeParse(user?.sub);
+  if (!subject.success) {
+    throw new UnauthorizedException('Invalid or expired token');
+  }
+  return asUserId(subject.data);
+}
+
+@ApiBearerAuth()
+@ApiResponse({
+  status: HttpStatus.UNAUTHORIZED,
+  description: 'Se requiere autenticación',
+  type: ErrorEnvelopeDto,
+})
 @ApiTags('Profiles')
 @Controller('profiles')
 export class ProfileController {
   constructor(
     private readonly configureProfileUseCase: ConfigureProfileUseCase,
-    private readonly getProfileByIdUseCase?: GetProfileByIdUseCase,
-    private readonly getProfilesByOwnerUseCase?: GetProfilesByOwnerUseCase,
-    private readonly deleteProfileUseCase?: DeleteProfileUseCase,
-    private readonly profileAccessService?: ProfileAccessService,
+    private readonly getProfilesByOwnerUseCase: GetProfilesByOwnerUseCase,
+    private readonly deleteProfileUseCase: DeleteProfileUseCase,
+    private readonly profileAccessService: ProfileAccessService,
   ) {}
 
   @Get()
@@ -85,11 +108,8 @@ export class ProfileController {
     const page = query?.page ?? 1;
     const pageSize = query?.pageSize ?? 20;
 
-    if (!this.getProfilesByOwnerUseCase) {
-      return { items: [], total: 0, page, pageSize };
-    }
     const result = await this.getProfilesByOwnerUseCase.execute({
-      ownerId: asUserId(user.sub),
+      ownerId: authenticatedOwner(user),
     });
     if (!result.ok) {
       return { items: [], total: 0, page, pageSize };
@@ -130,32 +150,16 @@ export class ProfileController {
     @Param('id', new ZodValidationPipe(uuidParamSchema)) id: string,
     @CurrentUser() user: CurrentUserPayload,
   ): Promise<ProfileDto> {
-    if (this.profileAccessService) {
-      const profile = await this.profileAccessService.assertOwner(
-        asProfileId(id),
-        user,
-      );
-      return toProfileDto(profile);
-    }
-
-    if (!this.getProfileByIdUseCase) {
-      throw new DomainErrorException(
-        createProfileNotFoundError(asProfileId(id)),
-      );
-    }
-
-    const result = await this.getProfileByIdUseCase.execute({
-      profileId: asProfileId(id),
-    });
-
-    if (!result.ok) {
-      throw new DomainErrorException(result.error);
-    }
-
-    return toProfileDto(result.value);
+    const profile = await this.profileAccessService.assertOwner(
+      asProfileId(id),
+      { sub: authenticatedOwner(user) },
+    );
+    return toProfileDto(profile);
   }
 
   @Post()
+  @ApiExtraModels(ConfigureProfileDto)
+  @ApiBody(profileRequest)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Crear perfil de contratista',
@@ -174,36 +178,13 @@ export class ProfileController {
     type: ErrorEnvelopeDto,
   })
   async create(
-    @CurrentUser() user: CurrentUserPayload | undefined,
+    @CurrentUser() user: CurrentUserPayload,
     @Body(new ZodValidationPipe(configureProfileSchema))
     body: ConfigureProfileDto,
   ): Promise<ProfileDto> {
-    const ownerId = user?.sub || body.ownerId || '';
-    const profileId = body.profileId ? asProfileId(body.profileId) : null;
-    const result = await this.configureProfileUseCase.execute({
-      profileId,
-      data: {
-        ownerId: asUserId(ownerId),
-        name: body.name ?? null,
-        contactEmail: body.contactEmail ?? null,
-        alertsEnabled: body.alertsEnabled ?? true,
-        deadlineAlertDays: body.deadlineAlertDays ?? 3,
-        sector: body.sector,
-        capabilities: body.capabilities,
-        preferences: {
-          categoryCodes: body.preferences.categoryCodes,
-          keywords: body.preferences.keywords,
-          amountRange: body.preferences.amountRange
-            ? {
-                min: body.preferences.amountRange.min,
-                max: body.preferences.amountRange.max,
-              }
-            : null,
-          departments: body.preferences.departments,
-        },
-      },
-    });
-
+    const result = await this.configureProfileUseCase.create(
+      this.profileData(user, body),
+    );
     if (!result.ok) {
       throw new DomainErrorException(result.error);
     }
@@ -212,6 +193,7 @@ export class ProfileController {
   }
 
   @Put(':id')
+  @ApiBody(profileRequest)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Reemplazar perfil de contratista',
@@ -244,42 +226,10 @@ export class ProfileController {
     @Body(new ZodValidationPipe(configureProfileSchema))
     body: ConfigureProfileDto,
   ): Promise<ProfileDto> {
-    if (this.profileAccessService) {
-      await this.profileAccessService.assertOwner(asProfileId(id), user);
-    } else if (this.getProfileByIdUseCase) {
-      const existing = await this.getProfileByIdUseCase.execute({
-        profileId: asProfileId(id),
-      });
-      if (!existing.ok) {
-        throw new DomainErrorException(existing.error);
-      }
-    }
-
-    const ownerId = user?.sub || body.ownerId || '';
-    const result = await this.configureProfileUseCase.execute({
-      profileId: asProfileId(id),
-      data: {
-        ownerId: asUserId(ownerId),
-        name: body.name ?? null,
-        contactEmail: body.contactEmail ?? null,
-        alertsEnabled: body.alertsEnabled ?? true,
-        deadlineAlertDays: body.deadlineAlertDays ?? 3,
-        sector: body.sector,
-        capabilities: body.capabilities,
-        preferences: {
-          categoryCodes: body.preferences.categoryCodes,
-          keywords: body.preferences.keywords,
-          amountRange: body.preferences.amountRange
-            ? {
-                min: body.preferences.amountRange.min,
-                max: body.preferences.amountRange.max,
-              }
-            : null,
-          departments: body.preferences.departments,
-        },
-      },
-    });
-
+    const result = await this.configureProfileUseCase.update(
+      asProfileId(id),
+      this.profileData(user, body),
+    );
     if (!result.ok) {
       throw new DomainErrorException(result.error);
     }
@@ -312,20 +262,28 @@ export class ProfileController {
     @Param('id', new ZodValidationPipe(uuidParamSchema)) id: string,
     @CurrentUser() user: CurrentUserPayload,
   ): Promise<void> {
-    if (this.profileAccessService) {
-      await this.profileAccessService.assertOwner(asProfileId(id), user);
-    }
-
-    if (!this.deleteProfileUseCase) {
-      return;
-    }
-
     const result = await this.deleteProfileUseCase.execute({
       profileId: asProfileId(id),
+      ownerId: authenticatedOwner(user),
     });
 
     if (!result.ok) {
       throw new DomainErrorException(result.error);
     }
+  }
+  private profileData(user: CurrentUserPayload, body: ConfigureProfileDto) {
+    return {
+      ownerId: authenticatedOwner(user),
+      name: body.name,
+      contactEmail: body.contactEmail,
+      alertsEnabled: body.alertsEnabled,
+      deadlineAlertDays: body.deadlineAlertDays,
+      sector: body.sector,
+      capabilities: body.capabilities,
+      preferences: {
+        ...body.preferences,
+        amountRange: body.preferences.amountRange ?? null,
+      },
+    };
   }
 }

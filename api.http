@@ -25,7 +25,7 @@
 @userToken = dummy-user-token
 @adminToken = dummy-admin-token
 @refreshToken = dummy-refresh-token
-@profileId = d9b2d63d-a232-4d2c-8cb4-e5e6b72a44f1
+@profileId = {{createProfile.response.body.$.id}}
 @opportunityId = 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
 @recommendationId = 3bfc62c2-5918-426b-a908-660eb2e5a662
 @alertId = 123e4567-e89b-12d3-a456-426614174000
@@ -140,7 +140,6 @@ Authorization: Bearer {{userToken}}
 Content-Type: application/json
 
 {
-  "profileId": "{{profileId}}",
   "name": "Tech & AI Solutions SAS",
   "contactEmail": "licitaciones@techsolutions.com",
   "alertsEnabled": true,
