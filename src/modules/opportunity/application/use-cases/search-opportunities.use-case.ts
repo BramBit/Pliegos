@@ -13,6 +13,22 @@ import {
 } from '../../domain/services/criteria-evaluator';
 
 export const DEFAULT_OPPORTUNITY_SEARCH_LIMIT = 20;
+const UNKNOWN_STATUS_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
+
+function isEligibleForUserSearch(opportunity: Opportunity, now: Date): boolean {
+  if (!opportunity.isCompetitive) return false;
+  const closingDate = opportunity.closingDate;
+  if (closingDate && closingDate < now) return false;
+  if (opportunity.status === 'Published' || opportunity.status === 'Amended') {
+    return true;
+  }
+  return (
+    opportunity.status === 'Unknown' &&
+    (closingDate !== null ||
+      opportunity.publishedAt.getTime() >=
+        now.getTime() - UNKNOWN_STATUS_LOOKBACK_MS)
+  );
+}
 
 export interface ISearchOpportunitiesUseCase {
   execute(input: {
@@ -62,27 +78,9 @@ export class SearchOpportunitiesUseCase implements ISearchOpportunitiesUseCase {
     );
 
     if (trimmedQuery && trimmedQuery.length > 0) {
-      const [queryVector] = await this.embedder.embed([trimmedQuery]);
-      const retrieved = await this.searchIndex.retrieveCandidates(
-        {
-          text: trimmedQuery,
-          vector: queryVector,
-          mode: 'user',
-        },
-        {
-          hardExclusionsOnly: true,
-        },
-        300,
-      );
-
-      const loaded: Opportunity[] = [];
-      for (const item of retrieved.items) {
-        const opp = await this.repository.findById(item.id);
-        if (opp) {
-          loaded.push(opp);
-        }
-      }
-
+      const now = filters.now ?? new Date();
+      const contractType = filters.contractType?.trim();
+      const modality = filters.modality?.trim().toLowerCase();
       const criteria: Criteria = {
         amountMin: filters.amountMin,
         amountMax: filters.amountMax,
@@ -99,6 +97,41 @@ export class SearchOpportunitiesUseCase implements ISearchOpportunitiesUseCase {
         closingAfter: filters.closingAfter,
         closingBefore: filters.closingBefore,
       };
+
+      const [queryVector] = await this.embedder.embed([trimmedQuery]);
+      const retrieved = await this.searchIndex.retrieveCandidates(
+        {
+          text: trimmedQuery,
+          vector: queryVector,
+          mode: 'user',
+        },
+        {
+          hardExclusionsOnly: true,
+          now,
+          status: filters.status,
+          contractType: filters.contractType,
+          modality: filters.modality,
+          excludeCriteriaMismatches: filters.includeMismatches
+            ? undefined
+            : criteria,
+        },
+        300,
+      );
+
+      const loaded: Opportunity[] = [];
+      for (const item of retrieved.items) {
+        const opp = await this.repository.findById(item.id);
+        // An opportunity can change between candidate retrieval and hydration.
+        if (
+          opp &&
+          isEligibleForUserSearch(opp, now) &&
+          (!filters.status || opp.status === filters.status) &&
+          (!contractType || opp.contractType === contractType) &&
+          (!modality || opp.procurementModality.toLowerCase() === modality)
+        ) {
+          loaded.push(opp);
+        }
+      }
 
       const evaluated: Opportunity[] = loaded.map((opp) => {
         const evalResult = evaluateCriteria(opp, criteria);

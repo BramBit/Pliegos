@@ -66,14 +66,6 @@ export class AdminTaskProcessor extends WorkerHost {
           throw new Error(`Source ${result.error.sourceName} is unavailable`);
         }
 
-        if (
-          (result.value.created > 0 || result.value.updated > 0) &&
-          !result.value.refreshTriggered &&
-          this.refreshQueue?.enqueueRefreshForAllProfiles
-        ) {
-          await this.refreshQueue.enqueueRefreshForAllProfiles();
-        }
-
         return result.value;
       }
 

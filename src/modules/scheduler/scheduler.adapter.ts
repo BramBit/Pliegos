@@ -4,10 +4,6 @@ import { SyncOpportunitiesUseCase } from '../opportunity/application/use-cases/s
 import { ReviewFollowUpUseCase } from '../alert/application/use-cases/review-follow-up.use-case';
 import { ScanDeadlinesUseCase } from '../alert/application/use-cases/scan-deadlines.use-case';
 import {
-  RECOMMENDATION_REFRESH_QUEUE_PORT,
-  RecommendationRefreshQueuePort,
-} from '../recommendation/domain/ports/recommendation-refresh-queue.port';
-import {
   PIPELINE_RUN_REPOSITORY_PORT,
   PipelineRunRepositoryPort,
 } from '../admin/domain/ports/pipeline-run-repository.port';
@@ -39,9 +35,6 @@ export class SchedulerAdapter {
   constructor(
     private readonly syncOpportunitiesUseCase: SyncOpportunitiesUseCase,
     private readonly reviewFollowUpUseCase: ReviewFollowUpUseCase,
-    @Optional()
-    @Inject(RECOMMENDATION_REFRESH_QUEUE_PORT)
-    private readonly refreshQueue?: RecommendationRefreshQueuePort,
     @Optional()
     private readonly scanDeadlinesUseCase?: ScanDeadlinesUseCase,
     @Optional()
@@ -97,13 +90,6 @@ export class SchedulerAdapter {
           this.logger.log(
             `Scheduled sync completed: ${result.value.created} created, ${result.value.updated} updated`,
           );
-          if (
-            (result.value.created > 0 || result.value.updated > 0) &&
-            !result.value.refreshTriggered &&
-            this.refreshQueue?.enqueueRefreshForAllProfiles
-          ) {
-            await this.refreshQueue.enqueueRefreshForAllProfiles();
-          }
           if (runId && this.pipelineRunRepository) {
             await this.pipelineRunRepository.completeRun(runId, {
               created: result.value.created,

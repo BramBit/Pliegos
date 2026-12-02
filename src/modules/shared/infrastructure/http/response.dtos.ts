@@ -640,7 +640,11 @@ export class SyncOpportunitiesResponseDto {
   @ApiProperty({ example: 845 })
   durationMs!: number;
 
-  @ApiPropertyOptional({ example: true })
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'La sincronización confirmó el encolado de la invalidación de recomendaciones.',
+  })
   refreshTriggered?: boolean;
 }
 

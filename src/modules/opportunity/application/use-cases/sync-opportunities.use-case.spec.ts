@@ -7,9 +7,9 @@ import {
 } from '../../domain/ports/opportunity-source.port';
 import {
   OpportunityRepositoryPort,
+  OpportunitySyncWork,
   SyncState,
 } from '../../domain/ports/opportunity.repository.port';
-import { AnalysisQueuePort } from '../../domain/ports/analysis-queue.port';
 import { Opportunity } from '../../domain/entities/opportunity.entity';
 import { OpportunityFilters } from '../../domain/value-objects/opportunity-filters';
 import { OpportunityId, asProfileId } from '../../../shared/domain/typed-id';
@@ -73,17 +73,35 @@ class FakeOpportunitySource implements OpportunitySourcePort {
 }
 
 class FakeOpportunityRepository implements OpportunityRepositoryPort {
+  private syncTail = Promise.resolve();
   public opportunities: Map<string, Opportunity> = new Map();
   public syncStates: Map<string, SyncState> = new Map();
   public findByExternalIdsCalls = 0;
   public saveManyCalls = 0;
+  public committedWork: OpportunitySyncWork[] = [];
+
+  get pendingIndexes(): OpportunityId[] {
+    return this.committedWork.flatMap((work) => work.indexOpportunityIds);
+  }
   public shouldFailOnSaveMany = false;
+
+  async withSyncLock<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.syncTail.then(work);
+    this.syncTail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
 
   async save(opportunity: Opportunity): Promise<void> {
     this.opportunities.set(opportunity.source.externalId, opportunity);
   }
 
-  async saveMany(opportunities: Opportunity[]): Promise<void> {
+  async saveMany(
+    opportunities: Opportunity[],
+    work?: OpportunitySyncWork,
+  ): Promise<void> {
     this.saveManyCalls++;
     if (this.shouldFailOnSaveMany) {
       throw new Error('Postgres connection terminated unexpectedly');
@@ -91,6 +109,7 @@ class FakeOpportunityRepository implements OpportunityRepositoryPort {
     for (const opportunity of opportunities) {
       this.opportunities.set(opportunity.source.externalId, opportunity);
     }
+    if (work) this.committedWork.push(work);
   }
 
   async saveAnalysis(
@@ -153,22 +172,6 @@ class FakeOpportunityRepository implements OpportunityRepositoryPort {
   }
 }
 
-class FakeAnalysisQueue implements AnalysisQueuePort {
-  public queuedOpportunityIds: OpportunityId[] = [];
-  public queuedJobs: Array<{
-    opportunityId: OpportunityId;
-    summarize?: boolean;
-  }> = [];
-
-  async enqueueAnalysis(
-    opportunityId: OpportunityId,
-    options?: { summarize?: boolean },
-  ): Promise<void> {
-    this.queuedOpportunityIds.push(opportunityId);
-    this.queuedJobs.push({ opportunityId, summarize: options?.summarize });
-  }
-}
-
 class FakeWatchRepository implements Partial<WatchRepositoryPort> {
   public watchersByOpp: Map<string, WatcherProfile[]> = new Map();
   public findWatchersCalls = 0;
@@ -203,7 +206,7 @@ class FakeAlertRepository implements Partial<AlertRepositoryPort> {
 describe('SyncOpportunitiesUseCase', () => {
   let fakeSource: FakeOpportunitySource;
   let fakeRepo: FakeOpportunityRepository;
-  let fakeQueue: FakeAnalysisQueue;
+  let enqueueDrain: jest.Mock<Promise<void>, []>;
   let fakeWatchRepo: FakeWatchRepository;
   let fakeAlertRepo: FakeAlertRepository;
   let fakeLogger: LoggerService & { logs: string[]; errors: string[] };
@@ -236,7 +239,7 @@ describe('SyncOpportunitiesUseCase', () => {
   beforeEach(() => {
     fakeSource = new FakeOpportunitySource([sourceSample]);
     fakeRepo = new FakeOpportunityRepository();
-    fakeQueue = new FakeAnalysisQueue();
+    enqueueDrain = jest.fn().mockResolvedValue(undefined);
     fakeWatchRepo = new FakeWatchRepository();
     fakeAlertRepo = new FakeAlertRepository();
     fakeLogger = {
@@ -251,12 +254,31 @@ describe('SyncOpportunitiesUseCase', () => {
     useCase = new SyncOpportunitiesUseCase(
       fakeSource,
       fakeRepo,
-      fakeQueue,
+      { enqueueDrain },
       fakeLogger,
-      undefined,
       fakeWatchRepo as any,
       fakeAlertRepo as any,
     );
+  });
+
+  it('does not report a refresh when the queue rejects the wake-up', async () => {
+    enqueueDrain.mockRejectedValueOnce(new Error('Redis unavailable'));
+
+    const result = await useCase.execute({ now });
+
+    expect(enqueueDrain).toHaveBeenCalledTimes(1);
+    expect(result.ok && result.value.refreshTriggered === true).toBe(false);
+    expect(fakeRepo.committedWork[0]?.refreshRecommendations).toBe(true);
+    expect(fakeRepo.pendingIndexes).toHaveLength(1);
+  });
+
+  it('does not report a refresh without a notifier', async () => {
+    const sync = new SyncOpportunitiesUseCase(fakeSource, fakeRepo);
+
+    const result = await sync.execute({ now });
+
+    expect(result.ok && result.value.refreshTriggered === true).toBe(false);
+    expect(fakeRepo.committedWork[0]?.refreshRecommendations).toBe(true);
   });
 
   it('returns SourceUnavailableError when OpportunitySourcePort throws', async () => {
@@ -270,7 +292,7 @@ describe('SyncOpportunitiesUseCase', () => {
       expect(result.error.sourceName).toBe('SECOP');
     }
     expect(fakeRepo.opportunities.size).toBe(0);
-    expect(fakeQueue.queuedOpportunityIds).toHaveLength(0);
+    expect(fakeRepo.pendingIndexes).toHaveLength(0);
   });
 
   it('logs and propagates database errors instead of swallowing them as SourceUnavailableError', async () => {
@@ -282,6 +304,8 @@ describe('SyncOpportunitiesUseCase', () => {
     expect(fakeLogger.errors.some((e) => e.includes('Database error'))).toBe(
       true,
     );
+    expect(fakeRepo.committedWork).toHaveLength(0);
+    expect(enqueueDrain).not.toHaveBeenCalled();
   });
 
   it('ingests new opportunities in one batch per page, updates watermark, and logs one summary line', async () => {
@@ -336,8 +360,9 @@ describe('SyncOpportunitiesUseCase', () => {
     expect(fakeSource.calls[2].since).toEqual(
       new Date('2026-10-09T00:00:00.000Z'),
     );
-    // No new analysis job queued
-    expect(fakeQueue.queuedOpportunityIds).toHaveLength(1);
+    expect(fakeRepo.pendingIndexes).toHaveLength(1);
+    expect(fakeRepo.committedWork).toHaveLength(1);
+    expect(enqueueDrain).toHaveBeenCalledTimes(1);
   });
 
   it('a changed closingDate gives updated = 1 with one Change marked material: true', async () => {
@@ -373,18 +398,18 @@ describe('SyncOpportunitiesUseCase', () => {
       }),
     );
 
-    // A change of closingDate or status does NOT enqueue re-analysis (only initial creation was enqueued)
-    expect(fakeQueue.queuedOpportunityIds).toHaveLength(1);
+    expect(fakeRepo.pendingIndexes).toHaveLength(1);
+    expect(fakeRepo.committedWork[1]?.refreshRecommendations).toBe(true);
   });
 
   it('enqueues re-analysis when title, description, or entity changed, but not on status/closingDate change', async () => {
     await useCase.execute({ now });
-    expect(fakeQueue.queuedOpportunityIds).toHaveLength(1);
+    expect(fakeRepo.pendingIndexes).toHaveLength(1);
 
     // Status change alone (still recommendable) -> does not enqueue
     fakeSource.processes = [{ ...sourceSample, status: 'Amended' }];
     await useCase.execute({ now });
-    expect(fakeQueue.queuedOpportunityIds).toHaveLength(1);
+    expect(fakeRepo.pendingIndexes).toHaveLength(1);
 
     // Description change on recommendable opportunity -> enqueues
     fakeSource.processes = [
@@ -395,7 +420,7 @@ describe('SyncOpportunitiesUseCase', () => {
       },
     ];
     await useCase.execute({ now });
-    expect(fakeQueue.queuedOpportunityIds).toHaveLength(2);
+    expect(fakeRepo.pendingIndexes).toHaveLength(2);
   });
 
   it('does not enqueue analysis for non-recommendable opportunities', async () => {
@@ -418,8 +443,111 @@ describe('SyncOpportunitiesUseCase', () => {
       },
     ];
     await useCase.execute({ now });
-    // None of these should be enqueued for analysis
-    expect(fakeQueue.queuedOpportunityIds).toHaveLength(0);
+    expect(fakeRepo.pendingIndexes).toHaveLength(0);
+    expect(fakeRepo.committedWork[0]?.refreshRecommendations).toBe(false);
+    expect(enqueueDrain).not.toHaveBeenCalled();
+  });
+
+  it('saves nonmatching metadata without a recommendation invalidation', async () => {
+    await useCase.execute({ now });
+    enqueueDrain.mockClear();
+    fakeSource.processes = [{ ...sourceSample, city: 'Medellín' }];
+
+    const result = await useCase.execute({ now });
+
+    expect(result.ok && result.value.updated).toBe(1);
+    expect(result.ok && result.value.refreshTriggered).toBeUndefined();
+    expect(
+      (await fakeRepo.findByExternalId(sourceSample.externalId))?.location.city,
+    ).toBe('Medellín');
+    expect(fakeRepo.committedWork[1]).toEqual({
+      indexOpportunityIds: [],
+      refreshRecommendations: false,
+    });
+    expect(enqueueDrain).not.toHaveBeenCalled();
+  });
+
+  it('invalidates when a process enters or leaves the actionable candidate set', async () => {
+    fakeSource.processes = [{ ...sourceSample, isCompetitive: false }];
+    await useCase.execute({ now });
+    expect(enqueueDrain).not.toHaveBeenCalled();
+
+    fakeSource.processes = [sourceSample];
+    await useCase.execute({ now });
+    expect(fakeRepo.committedWork[1]?.indexOpportunityIds).toHaveLength(1);
+    expect(fakeRepo.committedWork[1]?.refreshRecommendations).toBe(true);
+
+    fakeSource.processes = [
+      { ...sourceSample, closingDate: new Date(now.getTime() - 1) },
+    ];
+    await useCase.execute({ now });
+    expect(fakeRepo.committedWork[2]).toEqual({
+      indexOpportunityIds: [],
+      refreshRecommendations: true,
+    });
+    expect(enqueueDrain).toHaveBeenCalledTimes(2);
+  });
+
+  it('invalidates a terminal change even when the process deadline already passed', async () => {
+    await useCase.execute({ now });
+    fakeSource.processes = [
+      { ...sourceSample, status: 'Closed', isOpenForSubmission: false },
+    ];
+
+    const result = await useCase.execute({
+      now: new Date('2026-11-10T12:00:00Z'),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { updated: 1, refreshTriggered: true },
+    });
+    expect(fakeRepo.committedWork[1]).toEqual({
+      indexOpportunityIds: [],
+      refreshRecommendations: true,
+    });
+  });
+
+  it('serializes overlapping sync entry points before either can read stale state', async () => {
+    const otherEntryPoint = new SyncOpportunitiesUseCase(fakeSource, fakeRepo);
+    const readWatermark = jest.spyOn(fakeRepo, 'getSyncState');
+    const findExisting = fakeRepo.findByExternalIds.bind(fakeRepo);
+    let releaseFirst = () => {};
+    const resume = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let readFirstPage = () => {};
+    const firstPage = new Promise<void>((resolve) => {
+      readFirstPage = resolve;
+    });
+    jest
+      .spyOn(fakeRepo, 'findByExternalIds')
+      .mockImplementationOnce(async (ids) => {
+        const opportunities = await findExisting(ids);
+        readFirstPage();
+        await resume;
+        return opportunities;
+      });
+
+    const first = useCase.execute({ now });
+    await firstPage;
+    const second = otherEntryPoint.execute({ now });
+    try {
+      await Promise.resolve();
+      expect(readWatermark).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseFirst();
+    }
+
+    await expect(first).resolves.toMatchObject({
+      ok: true,
+      value: { created: 1 },
+    });
+    await expect(second).resolves.toMatchObject({
+      ok: true,
+      value: { unchanged: 1 },
+    });
+    expect(fakeRepo.saveManyCalls).toBe(1);
   });
 
   it('compares all 7 tracked fields and sets material: true only on closingDate, amount, description, and status', async () => {
@@ -480,6 +608,8 @@ describe('SyncOpportunitiesUseCase', () => {
     expect(result.ok).toBe(false);
     const stateAfter = await fakeRepo.getSyncState('SECOP');
     expect(stateAfter?.watermark).toEqual(initialWatermark);
+    expect(fakeRepo.committedWork[0]?.refreshRecommendations).toBe(true);
+    expect(enqueueDrain).toHaveBeenCalledTimes(1);
   });
 
   it('fetches open competitive processes in a second pass regardless of watermark', async () => {
@@ -506,6 +636,20 @@ describe('SyncOpportunitiesUseCase', () => {
     ).not.toBeNull();
   });
 
+  it('notifies durable work if persisting the watermark fails after the page commit', async () => {
+    jest
+      .spyOn(fakeRepo, 'saveSyncState')
+      .mockRejectedValueOnce(new Error('Watermark unavailable'));
+
+    await expect(useCase.execute({ now })).rejects.toThrow(
+      'Watermark unavailable',
+    );
+
+    expect(fakeRepo.pendingIndexes).toHaveLength(1);
+    expect(fakeRepo.committedWork[0]?.refreshRecommendations).toBe(true);
+    expect(enqueueDrain).toHaveBeenCalledTimes(1);
+  });
+
   it('counts records skipped by the source adapter', async () => {
     fakeSource.skippedRecords = 2;
     const result = await useCase.execute({});
@@ -517,11 +661,12 @@ describe('SyncOpportunitiesUseCase', () => {
     }
   });
 
-  it('never triggers LLM summarization during sync (enqueues embed-only jobs with summarize: false)', async () => {
+  it('reports a refresh when matching work is committed and its drain is queued', async () => {
     const result = await useCase.execute({ now });
-    expect(result.ok).toBe(true);
-    expect(fakeQueue.queuedJobs).toHaveLength(1);
-    expect(fakeQueue.queuedJobs[0].summarize).toBe(false);
+
+    expect(result.ok && result.value.refreshTriggered).toBe(true);
+    expect(enqueueDrain).toHaveBeenCalledTimes(1);
+    expect(fakeRepo.committedWork[0]?.refreshRecommendations).toBe(true);
   });
 
   it('creates no alerts when an unwatched opportunity changes materially', async () => {

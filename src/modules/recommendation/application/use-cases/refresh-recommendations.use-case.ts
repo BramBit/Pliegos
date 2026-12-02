@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { Result, ok, err } from '../../../shared/domain/result';
 import {
   ProfileNotFoundError,
@@ -44,7 +45,16 @@ export interface RefreshRecommendationsOutput {
   readonly run: RecommendationRun;
 }
 
+export class RecommendationRefreshSupersededError extends Error {
+  constructor() {
+    super('Recommendation generation changed during refresh');
+    this.name = RecommendationRefreshSupersededError.name;
+  }
+}
+
 export class RefreshRecommendationsUseCase {
+  private readonly logger = new Logger(RefreshRecommendationsUseCase.name);
+
   constructor(
     private readonly profileRepository: ProfileRepositoryPort,
     private readonly opportunityRepository: OpportunityRepositoryPort,
@@ -58,6 +68,7 @@ export class RefreshRecommendationsUseCase {
 
   async execute(input: {
     profileId: ProfileId;
+    expectedGeneration?: string;
   }): Promise<Result<RefreshRecommendationsOutput, ProfileNotFoundError>> {
     const startedAt = new Date();
     const profile = await this.profileRepository.findById(input.profileId);
@@ -171,47 +182,68 @@ export class RefreshRecommendationsUseCase {
 
     const kept = [...tier1, ...tier2, ...tier3];
 
-    if (this.analysisQueue) {
-      for (const rec of kept) {
-        const opp = loadedOpportunities.get(rec.opportunityId);
-        if (opp && !hasGeneratedSummary(opp.analysis)) {
-          await this.analysisQueue.enqueueAnalysis(opp.id, { summarize: true });
-        }
-      }
-    }
-
-    let persisted: Recommendation[];
-    if (this.recommendationRepository.upsertMany) {
-      persisted = await this.recommendationRepository.upsertMany(
-        profile.id,
-        kept,
-      );
-    } else {
-      for (const rec of kept) {
-        await this.recommendationRepository.save(rec);
-      }
-      persisted = kept;
-    }
-
-    const finishedAt = new Date();
     const run: RecommendationRun = {
       id: randomUUID(),
       profileId: profile.id,
       startedAt,
-      finishedAt,
+      finishedAt: new Date(),
       candidates: retrieval.items.length,
-      kept: persisted.length,
+      kept: kept.length,
       level: retrieval.level,
       degraded: retrieval.degraded,
     };
 
-    if (this.recommendationRepository.recordRun) {
-      await this.recommendationRepository.recordRun(run);
+    const published = await this.publish(run, kept, input.expectedGeneration);
+
+    if (this.analysisQueue) {
+      for (const rec of published.recommendations) {
+        const opp = loadedOpportunities.get(rec.opportunityId);
+        if (opp && !hasGeneratedSummary(opp.analysis)) {
+          try {
+            await this.analysisQueue.enqueueAnalysis(opp.id, {
+              summarize: true,
+            });
+          } catch (error) {
+            this.logger.warn(
+              `Could not enqueue summary for opportunity ${opp.id}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
+      }
     }
 
-    return ok({
-      recommendations: persisted,
-      run,
-    });
+    return ok(published);
+  }
+
+  private async publish(
+    run: RecommendationRun,
+    kept: Recommendation[],
+    expectedGeneration: string | undefined,
+  ): Promise<RefreshRecommendationsOutput> {
+    const repository = this.recommendationRepository;
+    if (repository.publishRefresh) {
+      const persisted = await repository.publishRefresh(
+        run,
+        kept,
+        expectedGeneration,
+      );
+      if (persisted === null) throw new RecommendationRefreshSupersededError();
+      return { recommendations: persisted, run };
+    }
+    if (expectedGeneration !== undefined) {
+      throw new Error(
+        'The recommendation repository does not support generation fencing',
+      );
+    }
+
+    let persisted = kept;
+    if (repository.upsertMany) {
+      persisted = await repository.upsertMany(run.profileId, kept);
+    } else {
+      for (const rec of kept) await repository.save(rec);
+    }
+    const publishedRun = { ...run, kept: persisted.length };
+    await repository.recordRun?.(publishedRun);
+    return { recommendations: persisted, run: publishedRun };
   }
 }

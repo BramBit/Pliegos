@@ -40,6 +40,27 @@ describe('BullMQ Analysis Queue & Job Processing', () => {
     };
   });
 
+  it('hashes different title and description tuples distinctly when they contain separators', () => {
+    const context = {
+      contractingEntity: { name: 'Entidad', taxId: '1' },
+      contractType: 'Servicios',
+    };
+
+    expect(
+      computeAnalysisContentHash({
+        ...context,
+        title: 'a|b',
+        description: 'c',
+      }),
+    ).not.toBe(
+      computeAnalysisContentHash({
+        ...context,
+        title: 'a',
+        description: 'b|c',
+      }),
+    );
+  });
+
   describe('BullMQAnalysisQueueAdapter', () => {
     it('enqueues analysis job with correct job name, payload, and retry policy', async () => {
       const addedJobs: Array<{ name: string; data: any; opts?: any }> = [];

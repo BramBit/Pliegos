@@ -52,13 +52,13 @@ export function computeAnalysisContentHash(
   >,
   embeddingModel: string = 'nomic-embed-text',
 ): string {
-  const payload = [
+  const payload = JSON.stringify([
     opportunity.title,
     opportunity.description,
     opportunity.contractingEntity.name,
     opportunity.contractType,
     embeddingModel,
-  ].join('|');
+  ]);
   return createHash('sha256').update(payload, 'utf8').digest('hex');
 }
 

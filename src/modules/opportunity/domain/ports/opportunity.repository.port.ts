@@ -12,10 +12,19 @@ export interface SyncState {
   readonly watermark: Date | null;
 }
 
+export interface OpportunitySyncWork {
+  readonly indexOpportunityIds: OpportunityId[];
+  readonly refreshRecommendations: boolean;
+}
+
 export interface OpportunityRepositoryPort {
   save(opportunity: Opportunity): Promise<void>;
-  saveMany(opportunities: Opportunity[]): Promise<void>;
+  saveMany(
+    opportunities: Opportunity[],
+    syncWork?: OpportunitySyncWork,
+  ): Promise<void>;
   saveAnalysis(id: OpportunityId, analysis: Analysis): Promise<void>;
+  withSyncLock?<T>(work: () => Promise<T>): Promise<T>;
   withAnalysisLock?(
     id: OpportunityId,
     work: () => Promise<void>,

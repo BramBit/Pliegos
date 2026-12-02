@@ -1,5 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
-import { BullModule } from '@nestjs/bullmq';
+import { BullModule, getQueueToken } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { Pool } from 'pg';
 import { DATABASE_POOL } from '../shared/infrastructure/persistence/database.module';
 import { AiModule } from '../shared/infrastructure/ai/ai.module';
@@ -45,8 +46,14 @@ import {
   ANALYSIS_QUEUE_PORT,
   AnalysisQueuePort,
 } from '../opportunity/domain/ports/analysis-queue.port';
-import { REFRESH_RECOMMENDATIONS_QUEUE_NAME } from './infrastructure/adapters/queue/bullmq-recommendation-refresh-queue.adapter';
+import {
+  BullMQRecommendationRefreshQueueAdapter,
+  REFRESH_RECOMMENDATIONS_QUEUE_NAME,
+  RefreshRecommendationsJobPayload,
+} from './infrastructure/adapters/queue/bullmq-recommendation-refresh-queue.adapter';
 import { RefreshRecommendationsJob } from './infrastructure/jobs/refresh-recommendations.job';
+import { PostgresRecommendationInvalidation } from './infrastructure/adapters/persistence/postgres-recommendation-invalidation';
+import { RECOMMENDATION_INVALIDATION_NOTIFIER } from './domain/ports/recommendation-invalidation.port';
 
 @Module({
   imports: [
@@ -57,6 +64,12 @@ import { RefreshRecommendationsJob } from './infrastructure/jobs/refresh-recomme
   ],
   controllers: [RecommendationController, ProfileRecommendationsController],
   providers: [
+    {
+      provide: RECOMMENDATION_INVALIDATION_NOTIFIER,
+      useFactory: (queue: Queue<RefreshRecommendationsJobPayload>) =>
+        new BullMQRecommendationRefreshQueueAdapter(queue),
+      inject: [getQueueToken(REFRESH_RECOMMENDATIONS_QUEUE_NAME)],
+    },
     {
       provide: RECOMMENDATION_REPOSITORY_PORT,
       useFactory: (pool: Pool) => new PostgresRecommendationRepository(pool),
@@ -80,9 +93,9 @@ import { RefreshRecommendationsJob } from './infrastructure/jobs/refresh-recomme
     {
       provide: RefreshRecommendationsUseCase,
       useFactory: (
-        profileRepo,
-        oppRepo,
-        recRepo,
+        profileRepo: ProfileRepositoryPort,
+        oppRepo: OpportunityRepositoryPort,
+        recRepo: RecommendationRepositoryPort,
         matchingService: MatchingService,
         embedder: EmbedderPort,
         searchIndex: SearchIndexPort,
@@ -108,7 +121,17 @@ import { RefreshRecommendationsJob } from './infrastructure/jobs/refresh-recomme
         ANALYSIS_QUEUE_PORT,
       ],
     },
-    ...(isWorkerRole() ? [RefreshRecommendationsJob] : []),
+    ...(isWorkerRole()
+      ? [
+          {
+            provide: PostgresRecommendationInvalidation,
+            useFactory: (pool: Pool) =>
+              new PostgresRecommendationInvalidation(pool),
+            inject: [DATABASE_POOL],
+          },
+          RefreshRecommendationsJob,
+        ]
+      : []),
     {
       provide: GetRecommendationsUseCase,
       useFactory: (profileRepo, recRepo) =>
@@ -170,6 +193,7 @@ import { RefreshRecommendationsJob } from './infrastructure/jobs/refresh-recomme
     },
   ],
   exports: [
+    RECOMMENDATION_INVALIDATION_NOTIFIER,
     RECOMMENDATION_REPOSITORY_PORT,
     WATCH_REPOSITORY_PORT,
     MatchingService,

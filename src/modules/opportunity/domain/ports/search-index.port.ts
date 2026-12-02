@@ -1,6 +1,7 @@
 import { Opportunity } from '../entities/opportunity.entity';
 import { OpportunityId } from '../../../shared/domain/typed-id';
 import { OpportunityFilters } from '../value-objects/opportunity-filters';
+import { Criteria } from '../services/criteria-evaluator';
 
 export interface CandidateRetrievalQuery {
   readonly text: string;
@@ -15,6 +16,8 @@ export interface CandidateRetrievalFilters {
   readonly onlyOpen?: boolean;
   readonly actionable?: boolean;
   readonly hardExclusionsOnly?: boolean;
+  readonly now?: Date;
+  readonly excludeCriteriaMismatches?: Criteria;
   readonly department?: string;
   readonly categoryCode?: string;
   readonly contractType?: string;

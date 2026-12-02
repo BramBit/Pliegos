@@ -90,6 +90,11 @@ export interface RecommendationRepositoryPort {
     profileId: ProfileId,
     recommendations: Recommendation[],
   ): Promise<Recommendation[]>;
+  publishRefresh?(
+    run: RecommendationRun,
+    recommendations: Recommendation[],
+    expectedGeneration?: string,
+  ): Promise<Recommendation[] | null>;
   findByProfilePaged?(
     profileId: ProfileId,
     options?: RecommendationPageOptions,
