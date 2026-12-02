@@ -2,11 +2,9 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Pool } from 'pg';
 import { DATABASE_POOL } from './database.tokens';
 
-export interface LockResult<T> {
-  readonly executed: boolean;
-  readonly result?: T;
-  readonly reason?: 'busy';
-}
+export type LockResult<T> =
+  | { readonly executed: true; readonly result: T }
+  | { readonly executed: false; readonly reason: 'busy' };
 
 @Injectable()
 export class PgAdvisoryLock {
@@ -31,9 +29,11 @@ export class PgAdvisoryLock {
     name: string,
     fn: () => Promise<T>,
     logger: Logger = new Logger(PgAdvisoryLock.name),
+    logBusy = true,
   ): Promise<LockResult<T>> {
     const client = await pool.connect();
     let acquired = false;
+    let discardClient = false;
     try {
       const lockRes = await client.query<{ locked: boolean }>(
         'SELECT pg_try_advisory_lock(hashtext($1)) AS locked;',
@@ -42,7 +42,7 @@ export class PgAdvisoryLock {
       acquired = Boolean(lockRes.rows[0]?.locked);
 
       if (!acquired) {
-        logger.log(`Lock "${name}" is busy: skipped`);
+        if (logBusy) logger.log(`Lock "${name}" is busy: skipped`);
         return { executed: false, reason: 'busy' };
       }
 
@@ -55,12 +55,13 @@ export class PgAdvisoryLock {
             name,
           ]);
         } catch (err) {
+          discardClient = true;
           logger.error(
             `Error unlocking "${name}": ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       }
-      client.release();
+      client.release(discardClient);
     }
   }
 }

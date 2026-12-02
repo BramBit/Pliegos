@@ -12,6 +12,7 @@ import { HashEmbedder } from '../../../../shared/testing/hash-embedder';
 import { PostgresOpportunityRepository } from '../persistence/postgres-opportunity.repository';
 import { requireTestDatabaseUrl } from '../../../../shared/testing/test-database-url';
 import { migrateTestDatabase } from '../../../../shared/testing/migrate-test-database';
+import { SearchOpportunitiesUseCase } from '../../../application/use-cases/search-opportunities.use-case';
 
 describe('reciprocalRankFusion (Pure Domain Unit Tests)', () => {
   it('Example 1: fuses two 2-item lists where one item appears in both lists at different ranks (k=60)', () => {
@@ -450,6 +451,187 @@ describe('PgVectorAdapter', () => {
       const vectorItem = result.items.find((i) => i.id === oppVectorOnly.id)!;
       expect(vectorItem.cosine).not.toBeNull();
       expect(vectorItem.textRank).toBeNull();
+    });
+
+    it('filters both branches before the 300-candidate limit and preserves unknown criteria', async () => {
+      const title = 'Calibración brújula';
+      const [strong, weak] = await hashEmbedder.embed([title, 'Mapas y rutas']);
+      const rejected = Array.from({ length: 305 }, (_, index) =>
+        makeOpportunity(
+          `opp-rejected-${index}`,
+          title,
+          `${title} ${title} ${title}`,
+          { amount: { amount: 0, currency: 'COP' } },
+        ),
+      );
+      const match = makeOpportunity('opp-match', title, '', {
+        location: { city: 'Bogotá', department: 'Distrito Capital de Bogotá' },
+        categoryCode: '\tV1.43230000\t',
+      });
+      const unknown = makeOpportunity('opp-unknown', title, '', {
+        amount: { amount: 0, currency: 'COP' },
+        amountKnown: false,
+        location: { city: null, department: null },
+        categoryCode: '\tV1.000000\t',
+        closingDate: null,
+      });
+      const wrongType = makeOpportunity('opp-type', title, '', {
+        contractType: 'Obras',
+      });
+      await oppRepo.saveMany([...rejected, match, unknown, wrongType]);
+
+      await pool.query(
+        `INSERT INTO opportunity_embeddings (opportunity_id, embedding)
+         SELECT id, $1::vector FROM opportunities WHERE id = ANY($2::varchar[])`,
+        [`[${strong.join(',')}]`, rejected.map(({ id }) => id)],
+      );
+      for (const item of [match, unknown, wrongType]) {
+        await pgVector.indexVector(item.id, weak);
+      }
+
+      const query = { text: title, vector: strong, mode: 'user' as const };
+      const filters = {
+        hardExclusionsOnly: true,
+        contractType: 'Servicios',
+        modality: ' CONCURSO DE MÉRITOS ',
+        excludeCriteriaMismatches: {
+          amountMin: 1,
+          departments: ['Bogotá D.C.'],
+          categoryPrefixes: ['V1.4323'],
+          closingAfter: new Date(futureClosingDate.getTime() - 86_400_000),
+        },
+      };
+      const broad = await pgVector.retrieveCandidates(
+        query,
+        { hardExclusionsOnly: true },
+        300,
+      );
+      expect(broad.items).toHaveLength(300);
+      expect(broad.items.map(({ id }) => id)).not.toContain(match.id);
+
+      const hybrid = await pgVector.retrieveCandidates(query, filters, 300);
+      expect(hybrid).toMatchObject({ level: 'hybrid', degraded: false });
+      expect(hybrid.items).toHaveLength(2);
+      expect(hybrid.items).toEqual(
+        expect.arrayContaining(
+          [match, unknown].map(({ id }) =>
+            expect.objectContaining({
+              id,
+              cosine: expect.any(Number),
+              textRank: expect.any(Number),
+            }),
+          ),
+        ),
+      );
+
+      const textOnly = await pgVector.retrieveCandidates(
+        { ...query, vector: [] },
+        filters,
+        300,
+      );
+      expect(textOnly).toMatchObject({ level: 'fulltext', degraded: true });
+      expect(textOnly.items.map(({ id }) => id).sort()).toEqual(
+        [match.id, unknown.id].sort(),
+      );
+
+      const queryDatabase = pool.query.bind(pool);
+      const queries = jest
+        .spyOn(pool, 'query')
+        .mockImplementationOnce(queryDatabase)
+        .mockImplementationOnce(() => {
+          throw new Error('Synthetic full-text query failure');
+        });
+      try {
+        const vectorOnly = await pgVector.retrieveCandidates(
+          query,
+          filters,
+          300,
+        );
+        expect(vectorOnly).toMatchObject({ level: 'vector', degraded: true });
+        expect(vectorOnly.items.map(({ id }) => id).sort()).toEqual(
+          [match.id, unknown.id].sort(),
+        );
+      } finally {
+        queries.mockRestore();
+      }
+    });
+
+    it('keeps tiers and stable page boundaries with and without q', async () => {
+      const title = 'Calibración termómetro';
+      const matchA = makeOpportunity('opp-match-a', title, '');
+      const matchB = makeOpportunity('opp-match-b', title, '');
+      const unknown = makeOpportunity('opp-unknown', title, '', {
+        status: 'Unknown',
+        amount: { amount: 0, currency: 'COP' },
+        amountKnown: false,
+      });
+      const zero = makeOpportunity('opp-zero', title, '', {
+        amount: { amount: 0, currency: 'COP' },
+      });
+      const mismatch = makeOpportunity('opp-mismatch', title, '', {
+        amount: { amount: 1, currency: 'COP' },
+      });
+      const closed = makeOpportunity('opp-closed', title, '', {
+        status: 'Closed',
+      });
+      await oppRepo.saveMany([matchB, matchA, unknown, zero, mismatch, closed]);
+      const search = new SearchOpportunitiesUseCase(
+        oppRepo,
+        pgVector,
+        hashEmbedder,
+      );
+
+      for (const q of [undefined, title]) {
+        const filters = {
+          amountMin: 100_000,
+          sort: 'amount' as const,
+          pageSize: 2,
+        };
+        const normal = await search.executePaged({
+          q,
+          filters: { ...filters, page: 2 },
+        });
+        expect(normal).toMatchObject({
+          ok: true,
+          value: {
+            total: 3,
+            tierCounts: { 1: 2, 2: 1, 3: 0 },
+            items: [
+              {
+                id: unknown.id,
+                matchTier: 2,
+                statusConfidence: 'unconfirmed',
+                missingCriteria: ['amount'],
+              },
+            ],
+          },
+        });
+
+        for (const order of ['asc', 'desc'] as const) {
+          const pages: string[][] = [];
+          for (const page of [1, 2, 3, 4]) {
+            const result = await search.executePaged({
+              q,
+              filters: { ...filters, page, order, includeMismatches: true },
+            });
+            expect(result).toMatchObject({
+              ok: true,
+              value: { total: 5, page, tierCounts: { 1: 2, 2: 1, 3: 2 } },
+            });
+            if (!result.ok) throw new Error('Search returned an error');
+            pages.push(result.value.items.map(({ id }) => id));
+          }
+          const rankedMismatches =
+            order === 'asc' ? [zero.id, mismatch.id] : [mismatch.id, zero.id];
+          expect([...pages[0]].sort()).toEqual([matchA.id, matchB.id]);
+          expect(pages.slice(1)).toEqual([
+            [unknown.id, rankedMismatches[0]],
+            [rankedMismatches[1]],
+            [],
+          ]);
+          expect(new Set(pages.flat()).size).toBe(5);
+        }
+      }
     });
 
     it('degrades gracefully with degraded=true and level=fulltext when vector query fails', async () => {

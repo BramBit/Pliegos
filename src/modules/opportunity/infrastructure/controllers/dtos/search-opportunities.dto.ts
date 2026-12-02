@@ -160,14 +160,14 @@ export class ListOpportunitiesQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Filtrar exclusivamente procesos competitivos (excluye contratación directa)',
+      'La elegibilidad competitiva es obligatoria incluso cuando se envía false.',
     default: true,
   })
   onlyCompetitive?: boolean;
 
   @ApiPropertyOptional({
     description:
-      'Filtrar exclusivamente procesos abiertos para presentación de propuestas',
+      'Las reglas obligatorias de estado y fecha se aplican incluso cuando se envía false. Pueden admitir algunos procesos con estado Unknown.',
     default: true,
   })
   onlyOpen?: boolean;

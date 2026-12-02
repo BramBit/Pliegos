@@ -43,14 +43,12 @@ describe('Scheduler Concurrency (Two Scheduler Instances)', () => {
       mockReviewUseCase as unknown as ReviewFollowUpUseCase,
       undefined,
       undefined,
-      undefined,
       createMockAdvisoryLock('instance-1'),
     );
 
     const schedulerInstance2 = new SchedulerAdapter(
       mockSyncUseCase as unknown as SyncOpportunitiesUseCase,
       mockReviewUseCase as unknown as ReviewFollowUpUseCase,
-      undefined,
       undefined,
       undefined,
       createMockAdvisoryLock('instance-2'),

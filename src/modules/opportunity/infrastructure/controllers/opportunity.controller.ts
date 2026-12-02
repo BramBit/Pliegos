@@ -55,7 +55,7 @@ export class OpportunityController {
   @ApiOperation({
     summary: 'Listado paginado de oportunidades con niveles y filtros',
     description:
-      'Retorna una página de oportunidades con niveles de coincidencia (matchTier 1, 2 o 3). Con parámetro `q`, toma hasta 300 candidatos del recuperador híbrido (solo exclusiones duras), los evalúa y pagina en memoria; los resultados más allá de 300 no son alcanzables. Sin `q`, consulta directamente sobre PostgreSQL aplicando los criterios en tres estados y ordenando por nivel.',
+      'Retorna oportunidades por nivel de coincidencia (matchTier 1, 2 o 3). Con `q`, la recuperación híbrida aplica las exclusiones obligatorias y los filtros explícitos, y conserva los datos desconocidos al excluir incumplimientos confirmados cuando includeMismatches es false. Los conteos y las páginas con `q` corresponden a un máximo de 300 candidatos recuperados. Sin `q`, PostgreSQL aplica los criterios en tres estados y ordena por nivel.',
   })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -142,14 +142,16 @@ export class OpportunityController {
     required: false,
     type: Boolean,
     schema: { type: 'boolean', default: true },
-    description: 'Solo procesos competitivos (excluye contratación directa)',
+    description:
+      'La elegibilidad competitiva es obligatoria incluso cuando se envía false.',
   })
   @ApiQuery({
     name: 'onlyOpen',
     required: false,
     type: Boolean,
     schema: { type: 'boolean', default: true },
-    description: 'Solo procesos abiertos para presentación de propuestas',
+    description:
+      'Las reglas obligatorias de estado y fecha se aplican incluso cuando se envía false. Pueden admitir algunos procesos con estado Unknown.',
   })
   @ApiQuery({
     name: 'includeMismatches',

@@ -8,8 +8,14 @@ import {
   EMBEDDER_PORT,
   EmbedderPort,
 } from '../recommendation/domain/ports/ai-provider.port';
-import { OPPORTUNITY_REPOSITORY_PORT } from './domain/ports/opportunity.repository.port';
-import { OPPORTUNITY_SOURCE_PORT } from './domain/ports/opportunity-source.port';
+import {
+  OPPORTUNITY_REPOSITORY_PORT,
+  OpportunityRepositoryPort,
+} from './domain/ports/opportunity.repository.port';
+import {
+  OPPORTUNITY_SOURCE_PORT,
+  OpportunitySourcePort,
+} from './domain/ports/opportunity-source.port';
 import { SEARCH_INDEX_PORT } from './domain/ports/search-index.port';
 import { ANALYSIS_QUEUE_PORT } from './domain/ports/analysis-queue.port';
 import {
@@ -30,9 +36,9 @@ import {
   ANALYSIS_QUEUE_NAME,
 } from './infrastructure/adapters/queue/bullmq-analysis-queue.adapter';
 import {
-  BullMQRecommendationRefreshQueueAdapter,
-  REFRESH_RECOMMENDATIONS_QUEUE_NAME,
-} from '../recommendation/infrastructure/adapters/queue/bullmq-recommendation-refresh-queue.adapter';
+  RECOMMENDATION_INVALIDATION_NOTIFIER,
+  RecommendationInvalidationNotifier,
+} from '../recommendation/domain/ports/recommendation-invalidation.port';
 import { SyncOpportunitiesUseCase } from './application/use-cases/sync-opportunities.use-case';
 import { SearchOpportunitiesUseCase } from './application/use-cases/search-opportunities.use-case';
 import { GetOpportunityByIdUseCase } from './application/use-cases/get-opportunity-by-id.use-case';
@@ -45,10 +51,7 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     AiModule,
     AlertModule,
     forwardRef(() => RecommendationModule),
-    BullModule.registerQueue(
-      { name: ANALYSIS_QUEUE_NAME },
-      { name: REFRESH_RECOMMENDATIONS_QUEUE_NAME },
-    ),
+    BullModule.registerQueue({ name: ANALYSIS_QUEUE_NAME }),
   ],
   controllers: [OpportunityController],
   providers: [
@@ -82,33 +85,26 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     {
       provide: SyncOpportunitiesUseCase,
       useFactory: (
-        source,
-        repo,
-        queue,
-        refreshQueueRaw,
+        source: OpportunitySourcePort,
+        repo: OpportunityRepositoryPort,
+        notifier: RecommendationInvalidationNotifier,
         watchRepo: WatchRepositoryPort,
         alertRepo: AlertRepositoryPort,
         env: Env,
-      ) => {
-        const refreshQueue = new BullMQRecommendationRefreshQueueAdapter(
-          refreshQueueRaw,
-        );
-        return new SyncOpportunitiesUseCase(
+      ) =>
+        new SyncOpportunitiesUseCase(
           source,
           repo,
-          queue,
+          notifier,
           undefined,
-          refreshQueue,
           watchRepo,
           alertRepo,
           env.SECOP_SYNC_WINDOW_DAYS,
-        );
-      },
+        ),
       inject: [
         OPPORTUNITY_SOURCE_PORT,
         OPPORTUNITY_REPOSITORY_PORT,
-        ANALYSIS_QUEUE_PORT,
-        getQueueToken(REFRESH_RECOMMENDATIONS_QUEUE_NAME),
+        RECOMMENDATION_INVALIDATION_NOTIFIER,
         WATCH_REPOSITORY_PORT,
         ALERT_REPOSITORY_PORT,
         ENV,
@@ -130,6 +126,7 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     OPPORTUNITY_REPOSITORY_PORT,
     SEARCH_INDEX_PORT,
     ANALYSIS_QUEUE_PORT,
+    ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),
     SyncOpportunitiesUseCase,
     SearchOpportunitiesUseCase,
     GetOpportunityByIdUseCase,

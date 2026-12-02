@@ -264,7 +264,6 @@ describe('SchedulerAdapter (Driving Adapter per Technical Design §8)', () => {
       const adapter = new SchedulerAdapter(
         mockSyncOpportunitiesUseCase as any,
         mockReviewFollowUpUseCase as any,
-        undefined,
         mockScanDeadlinesUseCase as any,
         mockPipelineRepo,
       );
@@ -293,7 +292,6 @@ describe('SchedulerAdapter (Driving Adapter per Technical Design §8)', () => {
       const adapter = new SchedulerAdapter(
         mockSyncOpportunitiesUseCase as any,
         mockReviewFollowUpUseCase as any,
-        undefined,
         mockScanDeadlinesUseCase as any,
         mockPipelineRepo,
       );

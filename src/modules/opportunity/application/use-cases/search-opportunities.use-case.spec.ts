@@ -158,7 +158,7 @@ describe('SearchOpportunitiesUseCase', () => {
     categoryCode: 'V1.43230000',
     publishedAt: new Date('2026-10-01'),
     lastPublishedAt: new Date('2026-10-01'),
-    closingDate: new Date('2026-10-25'),
+    closingDate: new Date(Date.now() + 30 * 86_400_000),
     isOpenForSubmission: true,
     status: 'Published',
     source: {
@@ -224,10 +224,15 @@ describe('SearchOpportunitiesUseCase', () => {
     expect(searchIndex.lastQuery?.vector).toHaveLength(768);
   });
 
-  it('passes hard exclusions to retriever and evaluates structured criteria in memory', async () => {
+  it('passes hard exclusions, strict filters and tier criteria to the retriever', async () => {
     searchIndex.returnIds = [asOpportunityId('opp-1')];
 
-    const filters: OpportunityFilters = { categoryCode: 'V1.43230000' };
+    const filters: OpportunityFilters = {
+      categoryCode: 'V1.43230000',
+      contractType: 'Servicios',
+      modality: ' CONCURSO DE MÉRITOS ',
+      status: 'Published',
+    };
     const result = await useCase.execute({
       query: 'software',
       filters,
@@ -235,12 +240,73 @@ describe('SearchOpportunitiesUseCase', () => {
 
     expect(result.ok).toBe(true);
     expect(searchIndex.lastFilters).toEqual(
-      expect.objectContaining({ hardExclusionsOnly: true }),
+      expect.objectContaining({
+        hardExclusionsOnly: true,
+        contractType: 'Servicios',
+        modality: ' CONCURSO DE MÉRITOS ',
+        status: 'Published',
+        excludeCriteriaMismatches: expect.objectContaining({
+          categoryPrefixes: ['V1.43230000'],
+        }),
+      }),
     );
     if (result.ok) {
       expect(result.value[0].matchTier).toBe(1);
     }
+
+    await useCase.execute({
+      query: 'software',
+      filters: { ...filters, includeMismatches: true },
+    });
+    expect(searchIndex.lastFilters).toMatchObject({
+      hardExclusionsOnly: true,
+      status: 'Published',
+      excludeCriteriaMismatches: undefined,
+    });
   });
+
+  it.each<{ label: string; changed: Partial<Opportunity> }>([
+    { label: 'status', changed: { status: 'Closed' } },
+    {
+      label: 'modality',
+      changed: { procurementModality: 'Licitación pública' },
+    },
+    { label: 'contract type', changed: { contractType: 'Obras' } },
+    { label: 'competitiveness', changed: { isCompetitive: false } },
+    { label: 'closing date', changed: { closingDate: new Date('2000-01-01') } },
+  ])(
+    'revalidates $label after retrieving candidate IDs',
+    async ({ changed }) => {
+      searchIndex.returnIds = [opp1.id, opp2.id];
+      const retrieve = searchIndex.retrieveCandidates.bind(searchIndex);
+      jest
+        .spyOn(searchIndex, 'retrieveCandidates')
+        .mockImplementationOnce(async (...args) => {
+          const candidates = await retrieve(...args);
+          await repo.save({ ...opp1, ...changed });
+          return candidates;
+        });
+
+      const result = await useCase.executePaged({
+        q: 'software',
+        filters: {
+          status: 'Published',
+          modality: ' CONCURSO DE MÉRITOS ',
+          contractType: 'Servicios',
+          includeMismatches: true,
+        },
+      });
+
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          items: [{ id: opp2.id }],
+          total: 1,
+          tierCounts: { 1: 1, 2: 0, 3: 0 },
+        },
+      });
+    },
+  );
 
   it('executes paginated search without query using repository findPaged', async () => {
     const result = await useCase.executePaged({

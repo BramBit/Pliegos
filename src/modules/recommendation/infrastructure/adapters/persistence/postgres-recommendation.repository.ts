@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Pool, QueryResult } from 'pg';
+import { Pool, PoolClient, QueryResult } from 'pg';
 import {
   RecommendationRepositoryPort,
   ProfileEmbeddingRecord,
@@ -97,66 +97,99 @@ export class PostgresRecommendationRepository implements RecommendationRepositor
     profileId: ProfileId,
     recommendations: Recommendation[],
   ): Promise<Recommendation[]> {
+    return this.withTransaction((client) =>
+      this.upsertForProfile(client, profileId, recommendations),
+    );
+  }
+
+  async publishRefresh(
+    run: RecommendationRun,
+    recommendations: Recommendation[],
+    expectedGeneration?: string,
+  ): Promise<Recommendation[] | null> {
+    return this.withTransaction(async (client) => {
+      if (expectedGeneration !== undefined) {
+        const {
+          rows: [state],
+        } = await client.query<{ generation: string }>(
+          `SELECT generation FROM recommendation_invalidation WHERE singleton FOR SHARE`,
+        );
+        if (!state)
+          throw new Error('Missing recommendation invalidation state');
+        if (state.generation !== expectedGeneration) return null;
+      }
+
+      const persisted = await this.upsertForProfile(
+        client,
+        run.profileId,
+        recommendations,
+      );
+      await this.insertRun(client, run);
+      return persisted;
+    });
+  }
+
+  private async withTransaction<T>(
+    work: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-
-      const keptRows: Recommendation[] = [];
-      const keptOpportunityIds: string[] = [];
-
-      for (const rec of recommendations) {
-        keptOpportunityIds.push(rec.opportunityId);
-        const res: QueryResult<RecommendationRow> = await client.query(
-          `INSERT INTO recommendations (
-             id, profile_id, opportunity_id, score, explanation, feedback, match_tier, missing_criteria, updated_at
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
-           ON CONFLICT (profile_id, opportunity_id) DO UPDATE SET
-             score = EXCLUDED.score,
-             explanation = EXCLUDED.explanation,
-             feedback = COALESCE(recommendations.feedback, EXCLUDED.feedback),
-             match_tier = EXCLUDED.match_tier,
-             missing_criteria = EXCLUDED.missing_criteria,
-             updated_at = CURRENT_TIMESTAMP
-           RETURNING *;`,
-          [
-            rec.id,
-            profileId,
-            rec.opportunityId,
-            rec.score,
-            JSON.stringify(rec.explanation),
-            rec.feedback ? JSON.stringify(rec.feedback) : null,
-            rec.matchTier ?? 1,
-            rec.missingCriteria ?? [],
-          ],
-        );
-        keptRows.push(this.mapRowToEntity(res.rows[0]));
-      }
-
-      if (keptOpportunityIds.length > 0) {
-        await client.query(
-          `DELETE FROM recommendations
-           WHERE profile_id = $1
-             AND feedback IS NULL
-             AND NOT (opportunity_id = ANY($2::text[]));`,
-          [profileId, keptOpportunityIds],
-        );
-      } else {
-        await client.query(
-          `DELETE FROM recommendations
-           WHERE profile_id = $1
-             AND feedback IS NULL;`,
-          [profileId],
-        );
-      }
-
+      const result = await work(client);
       await client.query('COMMIT');
-      return keptRows;
-    } catch (err) {
+      return result;
+    } catch (error) {
       await client.query('ROLLBACK');
-      throw err;
+      throw error;
     } finally {
       client.release();
     }
+  }
+
+  private async upsertForProfile(
+    client: PoolClient,
+    profileId: ProfileId,
+    recommendations: Recommendation[],
+  ): Promise<Recommendation[]> {
+    const keptRows: Recommendation[] = [];
+    const keptOpportunityIds: string[] = [];
+
+    for (const rec of recommendations) {
+      keptOpportunityIds.push(rec.opportunityId);
+      const res: QueryResult<RecommendationRow> = await client.query(
+        `INSERT INTO recommendations (
+           id, profile_id, opportunity_id, score, explanation, feedback, match_tier, missing_criteria, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
+         ON CONFLICT (profile_id, opportunity_id) DO UPDATE SET
+           score = EXCLUDED.score,
+           explanation = EXCLUDED.explanation,
+           match_tier = EXCLUDED.match_tier,
+           missing_criteria = EXCLUDED.missing_criteria,
+           updated_at = CURRENT_TIMESTAMP
+         RETURNING *;`,
+        [
+          rec.id,
+          profileId,
+          rec.opportunityId,
+          rec.score,
+          JSON.stringify(rec.explanation),
+          rec.feedback ? JSON.stringify(rec.feedback) : null,
+          rec.matchTier ?? 1,
+          rec.missingCriteria ?? [],
+        ],
+      );
+      keptRows.push(this.mapRowToEntity(res.rows[0]));
+    }
+
+    await client.query(
+      `DELETE FROM recommendations
+       WHERE profile_id = $1
+         AND feedback IS NULL
+         AND NOT (opportunity_id = ANY($2::text[]));`,
+      [profileId, keptOpportunityIds],
+    );
+
+    return keptRows;
   }
 
   async findByProfile(profileId: ProfileId): Promise<Recommendation[]> {
@@ -595,7 +628,14 @@ export class PostgresRecommendationRepository implements RecommendationRepositor
   }
 
   async recordRun(run: RecommendationRun): Promise<void> {
-    await this.pool.query(
+    await this.insertRun(this.pool, run);
+  }
+
+  private async insertRun(
+    client: Pool | PoolClient,
+    run: RecommendationRun,
+  ): Promise<void> {
+    await client.query(
       `INSERT INTO recommendation_runs (
          id, profile_id, started_at, finished_at, candidates, kept, level, degraded
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,

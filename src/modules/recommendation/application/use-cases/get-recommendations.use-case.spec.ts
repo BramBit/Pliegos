@@ -1,5 +1,6 @@
 import { GetRecommendationsUseCase } from './get-recommendations.use-case';
 import {
+  RecommendationRefreshSupersededError,
   RefreshRecommendationsUseCase,
   REFRESH_CANDIDATE_POOL_SIZE,
 } from './refresh-recommendations.use-case';
@@ -76,6 +77,7 @@ class FakeOpportunityRepo implements OpportunityRepositoryPort {
 }
 
 class FakeRecommendationRepo implements RecommendationRepositoryPort {
+  publishRefresh?: RecommendationRepositoryPort['publishRefresh'];
   public recommendations: Recommendation[] = [];
   public profileEmbeddings: Map<ProfileId, ProfileEmbeddingRecord> = new Map();
   public runs: RecommendationRun[] = [];
@@ -420,6 +422,92 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
     expect(remainingOppIds).toContain('opp-high');
     expect(remainingOppIds).toContain('opp-stale-2'); // kept because it has feedback
     expect(remainingOppIds).not.toContain('opp-stale-1'); // deleted because no feedback
+  });
+
+  it('prunes only recommendations without feedback when the candidate set is empty', async () => {
+    await profileRepo.create(testProfile);
+    const stale: Recommendation = {
+      id: asRecommendationId('rec-stale-new'),
+      profileId: testProfile.id,
+      opportunityId: oppHigh.id,
+      score: 0.7,
+      explanation: {
+        summary: 'Recommendation before closure',
+        matchedFactors: [],
+      },
+      feedback: null,
+    };
+    const withFeedback: Recommendation = {
+      ...stale,
+      id: asRecommendationId('rec-stale-discarded'),
+      opportunityId: oppLow.id,
+      feedback: { decision: 'Discard', recordedAt: new Date() },
+    };
+    await recRepo.save(stale);
+    await recRepo.save(withFeedback);
+
+    const result = await refreshUseCase.execute({ profileId: testProfile.id });
+
+    expect(result.ok && result.value.run).toMatchObject({
+      candidates: 0,
+      kept: 0,
+    });
+    expect(await recRepo.findByProfile(testProfile.id)).toEqual([withFeedback]);
+  });
+
+  it('does not publish recommendations, run metadata, or summaries for superseded inputs', async () => {
+    await profileRepo.create(testProfile);
+    await oppRepo.save(oppHigh);
+    await searchIndex.indexOpportunity(oppHigh);
+    let generation = '1';
+    const retrieve = searchIndex.retrieveCandidates.bind(searchIndex);
+    jest
+      .spyOn(searchIndex, 'retrieveCandidates')
+      .mockImplementationOnce(async (...args) => {
+        const candidates = await retrieve(...args);
+        generation = '2';
+        return candidates;
+      });
+    recRepo.publishRefresh = jest.fn(
+      async (run, recommendations, expectedGeneration) => {
+        if (expectedGeneration !== generation) return null;
+        const persisted = await recRepo.upsertMany(
+          run.profileId,
+          recommendations,
+        );
+        await recRepo.recordRun(run);
+        return persisted;
+      },
+    );
+    const enqueueAnalysis = jest.fn(async () => {
+      expect(recRepo.runs).toHaveLength(1);
+    });
+    const refresh = new RefreshRecommendationsUseCase(
+      profileRepo,
+      oppRepo,
+      recRepo,
+      matchingService,
+      embedder,
+      searchIndex,
+      undefined,
+      { enqueueAnalysis },
+    );
+
+    await expect(
+      refresh.execute({ profileId: testProfile.id, expectedGeneration: '1' }),
+    ).rejects.toThrow(RecommendationRefreshSupersededError);
+    expect(recRepo.recommendations).toEqual([]);
+    expect(recRepo.runs).toEqual([]);
+    expect(enqueueAnalysis).not.toHaveBeenCalled();
+
+    const fresh = await refresh.execute({
+      profileId: testProfile.id,
+      expectedGeneration: '2',
+    });
+    expect(fresh.ok && fresh.value.recommendations).toHaveLength(1);
+    expect(enqueueAnalysis).toHaveBeenCalledWith(oppHigh.id, {
+      summarize: true,
+    });
   });
 
   it('filters out candidates below MIN_RECOMMENDATION_SCORE (0.45) and slices read results by limit', async () => {

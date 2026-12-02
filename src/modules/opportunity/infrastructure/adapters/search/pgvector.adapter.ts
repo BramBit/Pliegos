@@ -15,6 +15,11 @@ import {
   buildIndexText,
 } from '../../../domain/entities/opportunity.entity';
 import { OpportunityFilters } from '../../../domain/value-objects/opportunity-filters';
+import { Criteria } from '../../../domain/services/criteria-evaluator';
+import {
+  canonicalizeDepartment,
+  getDepartmentSearchTerms,
+} from '../../../../shared/domain/colombian-departments';
 import {
   OpportunityId,
   asOpportunityId,
@@ -343,15 +348,15 @@ export class PgVectorAdapter implements SearchIndexPort {
     const clauses: string[] = [];
 
     if (filters.hardExclusionsOnly) {
+      const now = filters.now
+        ? `$${params.push(filters.now)}::timestamptz`
+        : 'NOW()';
       clauses.push(
         `o.is_competitive = TRUE`,
-        `(o.status IN ('Published', 'Amended') OR (o.status = 'Unknown' AND (o.closing_date >= NOW() OR o.published_at >= NOW() - INTERVAL '30 days')))`,
-        `(o.closing_date IS NULL OR o.closing_date >= NOW())`,
+        `(o.status IN ('Published', 'Amended') OR (o.status = 'Unknown' AND (o.closing_date >= ${now} OR o.published_at >= ${now} - INTERVAL '720 hours')))`,
+        `(o.closing_date IS NULL OR o.closing_date >= ${now})`,
       );
-      return clauses;
-    }
-
-    if (filters.actionable) {
+    } else if (filters.actionable) {
       clauses.push(
         `o.status IN ('Published', 'Amended')`,
         `o.is_competitive = TRUE`,
@@ -430,6 +435,98 @@ export class PgVectorAdapter implements SearchIndexPort {
       clauses.push(`o.amount <= $${params.length}`);
     }
 
+    if (filters.excludeCriteriaMismatches) {
+      clauses.push(
+        ...this.buildNonMismatchClauses(
+          filters.excludeCriteriaMismatches,
+          params,
+        ),
+      );
+    }
+
+    return clauses;
+  }
+
+  private buildNonMismatchClauses(
+    criteria: Criteria,
+    params: unknown[],
+  ): string[] {
+    const clauses: string[] = [];
+    const param = (value: unknown): string => `$${params.push(value)}`;
+
+    if (criteria.amountMin !== undefined) {
+      clauses.push(
+        `(o.amount_known = FALSE OR o.amount >= ${param(criteria.amountMin)})`,
+      );
+    }
+    if (criteria.amountMax !== undefined) {
+      clauses.push(
+        `(o.amount_known = FALSE OR o.amount <= ${param(criteria.amountMax)})`,
+      );
+    }
+
+    if (criteria.departments?.length) {
+      const aliases = new Set<string>();
+      const uncategorized = new Set<string>();
+      for (const department of criteria.departments) {
+        if (!department.trim()) continue;
+        if (canonicalizeDepartment(department)) {
+          getDepartmentSearchTerms(department).forEach((term) =>
+            aliases.add(term),
+          );
+        } else {
+          uncategorized.add(department.trim().toLowerCase());
+        }
+      }
+      // Mirror canonicalizeDepartment for recognized departments, keeping literal
+      // case-insensitive matching for names outside the canonical list.
+      const department =
+        "regexp_replace(o.department, '^[[:space:]]+|[[:space:]]+$', '', 'g')";
+      const normalized =
+        "btrim(regexp_replace(regexp_replace(regexp_replace(normalize(lower(o.department), NFD), U&'[\\0300-\\036f]', '', 'g'), '[.,]', '', 'g'), '[[:space:]]+', ' ', 'g'))";
+      const matches = ['o.department IS NULL', `${department} = ''`];
+      if (aliases.size) {
+        matches.push(`${normalized} = ANY(${param([...aliases])}::text[])`);
+      }
+      if (uncategorized.size) {
+        matches.push(
+          `lower(${department}) = ANY(${param([...uncategorized])}::text[])`,
+        );
+      }
+      clauses.push(`(${matches.join(' OR ')})`);
+    }
+
+    if (criteria.categoryPrefixes?.length) {
+      const category =
+        "regexp_replace(regexp_replace(o.category_code, '^[[:space:]]+|[[:space:]]+$', '', 'g'), '^V1[.]', '', 'i')";
+      const prefixes = criteria.categoryPrefixes
+        .map((prefix) => prefix.trim().replace(/^v1[.]/i, ''))
+        .filter(Boolean);
+      const matches = [
+        'o.category_code IS NULL',
+        `upper(${category}) IN ('', 'UNSPECIFIED')`,
+        `${category} ~ '^0+$'`,
+      ];
+      if (prefixes.length) {
+        matches.push(
+          `EXISTS (SELECT 1 FROM unnest(${param(prefixes)}::text[]) AS p(prefix)
+                   WHERE starts_with(${category}, p.prefix))`,
+        );
+      }
+      clauses.push(`(${matches.join(' OR ')})`);
+    }
+
+    if (criteria.closingAfter !== undefined) {
+      clauses.push(
+        `(o.closing_date IS NULL OR o.closing_date >= ${param(criteria.closingAfter)})`,
+      );
+    }
+    if (criteria.closingBefore !== undefined) {
+      clauses.push(
+        `(o.closing_date IS NULL OR o.closing_date <= ${param(criteria.closingBefore)})`,
+      );
+    }
+
     return clauses;
   }
 
@@ -453,13 +550,14 @@ export class PgVectorAdapter implements SearchIndexPort {
 
     params.push(limit);
     const limitIdx = params.length;
+    const tieBreak = filters.hardExclusionsOnly ? ', e.opportunity_id ASC' : '';
 
     const sql = `
       SELECT e.opportunity_id AS id, 1 - (e.embedding <=> $1::vector) AS cosine
       FROM ${this.tableName} e
       JOIN opportunities o ON o.id = e.opportunity_id
       WHERE ${whereClauses.join(' AND ')}
-      ORDER BY e.embedding <=> $1::vector ASC
+      ORDER BY e.embedding <=> $1::vector ASC${tieBreak}
       LIMIT $${limitIdx};
     `;
 
@@ -496,12 +594,13 @@ export class PgVectorAdapter implements SearchIndexPort {
 
     params.push(limit);
     const limitIdx = params.length;
+    const tieBreak = filters.hardExclusionsOnly ? ', o.id ASC' : '';
 
     const sql = `
       SELECT o.id, ts_rank_cd(o.search_tsv, q.tsq) AS text_rank
       FROM opportunities o, ${tsQueryFn}('spanish', $1) AS q(tsq)
       WHERE ${whereClauses.join(' AND ')}
-      ORDER BY text_rank DESC
+      ORDER BY text_rank DESC${tieBreak}
       LIMIT $${limitIdx};
     `;
 

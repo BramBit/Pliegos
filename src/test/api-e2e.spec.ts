@@ -317,6 +317,71 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
       expect(Array.isArray(response.body.items)).toBe(true);
     });
 
+    it('GET /opportunities applies status and modality together before ranking with q', async () => {
+      const eligibleId = 'be060000-0000-4000-8000-000000000001';
+      const wrongStatusId = 'be060000-0000-4000-8000-000000000002';
+      const wrongModalityId = 'be060000-0000-4000-8000-000000000003';
+      const ids = [eligibleId, wrongStatusId, wrongModalityId];
+
+      try {
+        for (const id of ids) {
+          await seedOpportunity(pool, id);
+        }
+        await pool.query(
+          `UPDATE opportunities SET
+             title = CASE WHEN id = $1 THEN 'Auditoria zafiro regional'
+                          ELSE 'Auditoria zafiro auditoria zafiro' END,
+             status = CASE WHEN id = $2 THEN 'Amended' ELSE 'Published' END,
+             procurement_modality = CASE WHEN id = $3 THEN 'Selección abreviada'
+                                         ELSE 'Licitación pública' END,
+             is_competitive = true, is_open_for_submission = true,
+             closing_date = now() + interval '10 days'
+           WHERE id = ANY($4::varchar[])`,
+          [eligibleId, wrongStatusId, wrongModalityId, ids],
+        );
+
+        const filters = {
+          status: 'Published',
+          modality: ' LICITACIÓN PÚBLICA ',
+        };
+        for (const q of [{}, { q: 'Auditoria zafiro' }]) {
+          const response = await request(app.getHttpServer())
+            .get('/opportunities')
+            .set('Authorization', `Bearer ${authToken}`)
+            .query({ ...filters, ...q, pageSize: 1 })
+            .expect(200);
+
+          expect(response.body).toMatchObject({
+            items: [{ id: eligibleId }],
+            total: 1,
+            tierCounts: { 1: 1, 2: 0, 3: 0 },
+            page: 1,
+            pageSize: 1,
+          });
+        }
+
+        const contradiction = await request(app.getHttpServer())
+          .get('/opportunities')
+          .set('Authorization', `Bearer ${authToken}`)
+          .query({
+            ...filters,
+            q: 'Auditoria zafiro',
+            status: 'Closed',
+            onlyOpen: false,
+            onlyCompetitive: false,
+            includeMismatches: true,
+          })
+          .expect(200);
+
+        expect(contradiction.body).toMatchObject({ items: [], total: 0 });
+      } finally {
+        await pool.query(
+          'DELETE FROM opportunities WHERE id = ANY($1::varchar[])',
+          [ids],
+        );
+      }
+    });
+
     it('GET /opportunities supports pagination (page and pageSize)', async () => {
       const response = await request(app.getHttpServer())
         .get('/opportunities')

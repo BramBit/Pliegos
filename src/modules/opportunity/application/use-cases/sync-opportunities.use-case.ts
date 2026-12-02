@@ -15,8 +15,7 @@ import {
   SourceOpportunity,
 } from '../../domain/ports/opportunity-source.port';
 import { OpportunityRepositoryPort } from '../../domain/ports/opportunity.repository.port';
-import { AnalysisQueuePort } from '../../domain/ports/analysis-queue.port';
-import { RecommendationRefreshQueuePort } from '../../../recommendation/domain/ports/recommendation-refresh-queue.port';
+import { RecommendationInvalidationNotifier } from '../../../recommendation/domain/ports/recommendation-invalidation.port';
 import {
   createOpportunity,
   withOpportunityChange,
@@ -40,19 +39,48 @@ export interface SyncOpportunitiesResult {
 }
 
 export interface ISyncOpportunitiesUseCase {
-  execute(input: {
-    since?: Date;
-    maxRecords?: number;
-    now?: Date;
-  }): Promise<Result<SyncOpportunitiesResult, SourceUnavailableError>>;
+  execute(
+    input: SyncInput,
+  ): Promise<Result<SyncOpportunitiesResult, SourceUnavailableError>>;
+}
+
+interface SyncInput {
+  since?: Date;
+  maxRecords?: number;
+  now?: Date;
+}
+
+interface CommittedWork {
+  index: boolean;
+  refresh: boolean;
+}
+
+function isActionable(opportunity: Opportunity, now: Date): boolean {
+  return (
+    isRecommendable(opportunity, now) &&
+    (opportunity.closingDate === null || opportunity.closingDate >= now)
+  );
 }
 
 const ONE_DAY_MS = 86_400_000;
+const TERMINAL_STATUSES = new Set(['Closed', 'Awarded', 'Cancelled']);
 const MATERIAL_CHANGE_FIELDS = new Set([
   'closingDate',
   'amount',
   'description',
   'status',
+]);
+const RECOMMENDATION_CHANGE_FIELDS = new Set([
+  'title',
+  'description',
+  'amount',
+  'closingDate',
+  'status',
+  'isOpenForSubmission',
+  'categoryCode',
+  'isCompetitive',
+  'department',
+  'contractType',
 ]);
 
 export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
@@ -61,9 +89,8 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
   constructor(
     private readonly source: OpportunitySourcePort,
     private readonly repository: OpportunityRepositoryPort,
-    private readonly analysisQueue?: AnalysisQueuePort,
+    private readonly invalidationNotifier?: RecommendationInvalidationNotifier,
     logger?: LoggerService,
-    private readonly refreshQueue?: RecommendationRefreshQueuePort,
     private readonly watchRepository?: WatchRepositoryPort,
     private readonly alertRepository?: AlertRepositoryPort,
     private readonly secopSyncWindowDays: number = 14,
@@ -71,11 +98,43 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
     this.logger = logger ?? new Logger(SyncOpportunitiesUseCase.name);
   }
 
-  async execute(input: {
-    since?: Date;
-    maxRecords?: number;
-    now?: Date;
-  }): Promise<Result<SyncOpportunitiesResult, SourceUnavailableError>> {
+  async execute(
+    input: SyncInput,
+  ): Promise<Result<SyncOpportunitiesResult, SourceUnavailableError>> {
+    const committedWork = { index: false, refresh: false };
+    let notified = false;
+    let result: Result<SyncOpportunitiesResult, SourceUnavailableError>;
+    try {
+      const run = () => this.runSync(input, committedWork);
+      result = await (this.repository.withSyncLock
+        ? this.repository.withSyncLock(run)
+        : run());
+    } finally {
+      if (
+        this.invalidationNotifier &&
+        (committedWork.index || committedWork.refresh)
+      ) {
+        try {
+          await this.invalidationNotifier.enqueueDrain();
+          notified = true;
+        } catch (error) {
+          this.logger.warn(
+            `Could not enqueue recommendation invalidation drain. Work remains pending: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    }
+
+    if (result.ok && notified && committedWork.refresh) {
+      return ok({ ...result.value, refreshTriggered: true });
+    }
+    return result;
+  }
+
+  private async runSync(
+    input: SyncInput,
+    committedWork: CommittedWork,
+  ): Promise<Result<SyncOpportunitiesResult, SourceUnavailableError>> {
     const startMs = Date.now();
     const now = input.now ?? new Date();
     const counters = { created: 0, updated: 0, unchanged: 0, skipped: 0 };
@@ -145,6 +204,7 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
       },
       counters,
       seenInRun,
+      committedWork,
       trackPublishedDate,
     );
     if (!incrementalResult.ok) {
@@ -167,7 +227,7 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
       },
       counters,
       seenInRun,
-      undefined,
+      committedWork,
     );
     if (!openCompetitiveResult.ok) {
       return openCompetitiveResult;
@@ -187,15 +247,6 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
       }
     }
 
-    let refreshTriggered = false;
-    if (
-      (counters.created > 0 || counters.updated > 0) &&
-      this.refreshQueue?.enqueueRefreshForAllProfiles
-    ) {
-      await this.refreshQueue.enqueueRefreshForAllProfiles();
-      refreshTriggered = true;
-    }
-
     const durationMs = Date.now() - startMs;
     const summary: SyncOpportunitiesResult = {
       created: counters.created,
@@ -204,7 +255,6 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
       skipped: counters.skipped,
       unknownStatuses,
       durationMs,
-      ...(refreshTriggered ? { refreshTriggered: true } : {}),
     };
 
     this.logger.log(
@@ -224,6 +274,7 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
       skipped: number;
     },
     seenInRun: Set<string>,
+    committedWork: CommittedWork,
     onLastPublishedAt?: (date: Date) => void,
   ): Promise<Result<void, SourceUnavailableError>> {
     const iterator = this.source
@@ -252,6 +303,7 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
           nextResult.value,
           counters,
           seenInRun,
+          committedWork,
           onLastPublishedAt,
           fetchOptions.now ?? new Date(),
         );
@@ -275,6 +327,7 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
       skipped: number;
     },
     seenInRun: Set<string>,
+    committedWork: CommittedWork,
     onLastPublishedAt?: (date: Date) => void,
     now: Date = new Date(),
   ): Promise<void> {
@@ -301,7 +354,8 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
     );
 
     const toSave: Opportunity[] = [];
-    const toEnqueue: OpportunityId[] = [];
+    const indexOpportunityIds: OpportunityId[] = [];
+    let refreshRecommendations = false;
     const opportunitiesWithMaterialChanges: Array<{
       id: OpportunityId;
       materialChanges: Change[];
@@ -334,6 +388,7 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
           location: {
             city: src.city,
             department: src.department,
+            departmentRaw: src.departmentRaw,
           },
           amount,
           amountKnown: src.amount !== null,
@@ -358,8 +413,9 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
         if (newOppResult.ok) {
           toSave.push(newOppResult.value);
           if (isRecommendable(newOppResult.value, now)) {
-            toEnqueue.push(newOppResult.value.id);
+            indexOpportunityIds.push(newOppResult.value.id);
           }
+          refreshRecommendations ||= isActionable(newOppResult.value, now);
           pageCreated++;
         } else {
           pageSkipped++;
@@ -369,8 +425,10 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
         const entityChanged =
           existing.contractingEntity.name !== src.entityName ||
           existing.contractingEntity.taxId !== src.entityTaxId;
+        const modalityChanged =
+          existing.procurementModality !== src.procurementModality;
 
-        if (changes.length > 0 || entityChanged) {
+        if (changes.length > 0 || entityChanged || modalityChanged) {
           let updatedOpp: Opportunity = existing;
           for (const change of changes) {
             updatedOpp = withOpportunityChange(updatedOpp, change);
@@ -389,11 +447,6 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
           );
           const amount = moneyResult.ok ? moneyResult.value : updatedOpp.amount;
 
-          const shouldEnqueueAnalysis =
-            existing.title !== src.title ||
-            existing.description !== src.description ||
-            existing.contractingEntity.name !== src.entityName;
-
           updatedOpp = {
             ...updatedOpp,
             title: src.title,
@@ -404,6 +457,14 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
             },
             amount,
             amountKnown: src.amount !== null,
+            location: {
+              ...updatedOpp.location,
+              city: src.city,
+              department: src.department,
+              departmentRaw: src.departmentRaw,
+            },
+            contractType: src.contractType,
+            procurementModality: src.procurementModality,
             isCompetitive: src.isCompetitive,
             categoryCode: src.categoryCode,
             lastPublishedAt: src.lastPublishedAt,
@@ -414,9 +475,33 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
           };
 
           toSave.push(updatedOpp);
-          if (shouldEnqueueAnalysis && isRecommendable(updatedOpp, now)) {
-            toEnqueue.push(updatedOpp.id);
+          const wasActionable = isActionable(existing, now);
+          const actionable = isActionable(updatedOpp, now);
+          const textChanged =
+            existing.title !== updatedOpp.title ||
+            existing.description !== updatedOpp.description ||
+            existing.contractingEntity.name !==
+              updatedOpp.contractingEntity.name ||
+            existing.contractType !== updatedOpp.contractType;
+          if (
+            isRecommendable(updatedOpp, now) &&
+            (textChanged ||
+              !isRecommendable(existing, now) ||
+              (!wasActionable && actionable))
+          ) {
+            indexOpportunityIds.push(updatedOpp.id);
           }
+          refreshRecommendations ||=
+            wasActionable !== actionable ||
+            (existing.isCompetitive &&
+              (existing.status === 'Published' ||
+                existing.status === 'Amended') &&
+              TERMINAL_STATUSES.has(updatedOpp.status)) ||
+            (actionable &&
+              (textChanged ||
+                changes.some(({ field }) =>
+                  RECOMMENDATION_CHANGE_FIELDS.has(field),
+                )));
           pageUpdated++;
         } else {
           pageUnchanged++;
@@ -425,7 +510,12 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
     }
 
     if (toSave.length > 0) {
-      await this.repository.saveMany(toSave);
+      await this.repository.saveMany(toSave, {
+        indexOpportunityIds,
+        refreshRecommendations,
+      });
+      committedWork.index ||= indexOpportunityIds.length > 0;
+      committedWork.refresh ||= refreshRecommendations;
     }
 
     if (
@@ -452,12 +542,6 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
     counters.updated += pageUpdated;
     counters.unchanged += pageUnchanged;
     counters.skipped += pageSkipped;
-
-    if (this.analysisQueue) {
-      for (const id of toEnqueue) {
-        await this.analysisQueue.enqueueAnalysis(id, { summarize: false });
-      }
-    }
   }
 
   private compareSourceWithStored(
@@ -492,7 +576,8 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
     const oldAmount = existing.amountKnown
       ? String(existing.amount.amount)
       : 'null';
-    const newAmount = src.amount !== null ? String(src.amount) : 'null';
+    const newAmount =
+      src.amount === null ? 'null' : String(Math.max(0, src.amount));
     if (oldAmount !== newAmount) {
       pushChange('amount', oldAmount, newAmount);
     }
@@ -521,6 +606,27 @@ export class SyncOpportunitiesUseCase implements ISyncOpportunitiesUseCase {
     const newCategory = src.categoryCode ?? 'null';
     if (oldCategory !== newCategory) {
       pushChange('categoryCode', oldCategory, newCategory);
+    }
+
+    if (existing.isCompetitive !== src.isCompetitive) {
+      pushChange(
+        'isCompetitive',
+        String(existing.isCompetitive),
+        String(src.isCompetitive),
+      );
+    }
+    if (existing.location.department !== src.department) {
+      pushChange(
+        'department',
+        existing.location.department ?? 'null',
+        src.department ?? 'null',
+      );
+    }
+    if (existing.location.city !== src.city) {
+      pushChange('city', existing.location.city ?? 'null', src.city ?? 'null');
+    }
+    if (existing.contractType !== src.contractType) {
+      pushChange('contractType', existing.contractType, src.contractType);
     }
 
     return changes;

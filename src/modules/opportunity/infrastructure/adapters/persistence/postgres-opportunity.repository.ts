@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Injectable, Logger } from '@nestjs/common';
 import { Pool, PoolClient, QueryResult } from 'pg';
 import {
   OpportunityRepositoryPort,
+  OpportunitySyncWork,
   SyncState,
 } from '../../../domain/ports/opportunity.repository.port';
 import { Opportunity } from '../../../domain/entities/opportunity.entity';
@@ -21,6 +23,7 @@ import {
   canonicalizeDepartment,
   getDepartmentSearchTerms,
 } from '../../../../shared/domain/colombian-departments';
+import { PgAdvisoryLock } from '../../../../shared/infrastructure/persistence/pg-advisory-lock';
 
 export class OpportunityLockBusyError extends Error {
   constructor(public readonly opportunityId: OpportunityId) {
@@ -94,32 +97,82 @@ const UPSERT_OPPORTUNITY_SQL = `
     source_external_id = EXCLUDED.source_external_id,
     source_human_reference = EXCLUDED.source_human_reference,
     source_original_url = EXCLUDED.source_original_url,
-    analysis = COALESCE(EXCLUDED.analysis, opportunities.analysis),
+    analysis = CASE WHEN $28 THEN opportunities.analysis
+                    ELSE COALESCE(EXCLUDED.analysis, opportunities.analysis) END,
     change_history = EXCLUDED.change_history,
     updated_at = CURRENT_TIMESTAMP;
 `;
 
 @Injectable()
 export class PostgresOpportunityRepository implements OpportunityRepositoryPort {
+  private readonly logger = new Logger(PostgresOpportunityRepository.name);
+
   constructor(private readonly pool: Pool) {}
 
-  async save(opportunity: Opportunity): Promise<void> {
-    await this.pool.query(
-      UPSERT_OPPORTUNITY_SQL,
-      this.toRowValues(opportunity),
-    );
+  async withSyncLock<T>(work: () => Promise<T>): Promise<T> {
+    while (true) {
+      const lock = await PgAdvisoryLock.withLock(
+        this.pool,
+        'secop:opportunity-sync',
+        work,
+        this.logger,
+        false,
+      );
+      if (lock.executed) return lock.result;
+      // Release the pooled connection between attempts so another sync can finish.
+      await delay(100);
+    }
   }
 
-  async saveMany(opportunities: Opportunity[]): Promise<void> {
+  async save(opportunity: Opportunity): Promise<void> {
+    await this.pool.query(UPSERT_OPPORTUNITY_SQL, [
+      ...this.toRowValues(opportunity),
+      false,
+    ]);
+  }
+
+  async saveMany(
+    opportunities: Opportunity[],
+    syncWork?: OpportunitySyncWork,
+  ): Promise<void> {
     if (opportunities.length === 0) return;
 
     const client: PoolClient = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      let generation: string | undefined;
+      // Take the generation lock before opportunity writes, as refresh publication does.
+      if (
+        syncWork &&
+        (syncWork.refreshRecommendations ||
+          syncWork.indexOpportunityIds.length > 0)
+      ) {
+        const {
+          rows: [state],
+        } = await client.query<{ generation: string }>(
+          `UPDATE recommendation_invalidation
+           SET generation = generation + 1,
+               refresh_requested = CASE WHEN $1 THEN generation + 1 ELSE refresh_requested END
+           WHERE singleton
+           RETURNING generation`,
+          [syncWork.refreshRecommendations],
+        );
+        if (!state)
+          throw new Error('Missing recommendation invalidation state');
+        generation = state.generation;
+      }
       for (const opportunity of opportunities) {
+        await client.query(UPSERT_OPPORTUNITY_SQL, [
+          ...this.toRowValues(opportunity),
+          syncWork !== undefined,
+        ]);
+      }
+      if (generation && syncWork && syncWork.indexOpportunityIds.length > 0) {
         await client.query(
-          UPSERT_OPPORTUNITY_SQL,
-          this.toRowValues(opportunity),
+          `INSERT INTO recommendation_pending_index (opportunity_id, generation)
+           SELECT id, $2::bigint FROM unnest($1::text[]) AS pending(id)
+           ON CONFLICT (opportunity_id) DO UPDATE SET generation = EXCLUDED.generation`,
+          [syncWork.indexOpportunityIds, generation],
         );
       }
       await client.query('COMMIT');
