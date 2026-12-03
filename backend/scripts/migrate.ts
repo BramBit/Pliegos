@@ -4,7 +4,7 @@ import { Pool } from 'pg';
 import { runMigrations } from '../src/modules/shared/infrastructure/persistence/migrator';
 
 async function main() {
-  const envPath = path.resolve(__dirname, '../../.env');
+  const envPath = path.resolve(__dirname, '../../../.env');
   if (fs.existsSync(envPath)) {
     process.loadEnvFile(envPath);
   }

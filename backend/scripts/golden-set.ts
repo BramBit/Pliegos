@@ -5,9 +5,10 @@
  * MatchingService real (Ollama) y escribe un reporte Markdown con el top N y el fondo,
  * para que una persona juzgue si el ranking tiene sentido.
  *
- * Uso: pnpm build && node dist/scripts/golden-set.js [topN]
+ * Uso: pnpm build && node backend/dist/scripts/golden-set.js [topN]
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { PostgresOpportunityRepository } from '../src/modules/opportunity/infrastructure/adapters/persistence/postgres-opportunity.repository';
 import { OllamaAdapter } from '../src/modules/recommendation/infrastructure/adapters/ollama/ollama.adapter';
@@ -179,8 +180,9 @@ async function main() {
       lines.push('');
     }
 
-    mkdirSync('docs/golden-set', { recursive: true });
-    const out = 'docs/golden-set/report.md';
+    const outputDir = resolve(__dirname, '../../../docs/golden-set');
+    mkdirSync(outputDir, { recursive: true });
+    const out = resolve(outputDir, 'report.md');
     writeFileSync(out, lines.join('\n'));
     console.log(`\nReporte escrito en ${out}`);
   } finally {

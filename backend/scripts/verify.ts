@@ -15,7 +15,7 @@ import {
 } from '../src/modules/shared/infrastructure/verification/verify-aggregation';
 
 function loadEnv(): void {
-  const envPath = path.resolve(process.cwd(), '.env');
+  const envPath = path.resolve(__dirname, '../../../.env');
   if (fs.existsSync(envPath)) {
     process.loadEnvFile(envPath);
   }
@@ -536,7 +536,9 @@ async function runCheck10(): Promise<CheckResult> {
 async function runCheck11(): Promise<CheckResult> {
   const name = 'docker compose config validates';
   try {
-    execSync('docker compose config -q', { stdio: 'pipe' });
+    execSync('docker compose --project-directory .. config -q', {
+      stdio: 'pipe',
+    });
     return { id: 11, name, status: 'PASS', passed: true };
   } catch (err: any) {
     return {

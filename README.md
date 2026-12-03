@@ -193,7 +193,7 @@ Una IP seleccionada inválida devuelve `400`. `X-Real-IP` queda fuera de la reso
 
 - Más de 500 pruebas automatizadas (unitarias, de integración con Postgres real y de extremo a extremo de la API).
 - TypeScript en modo estricto, ESLint, Prettier y reglas de arquitectura con `dependency-cruiser`.
-- **Evaluación de relevancia.** `eval/` contiene perfiles de prueba, candidatos obtenidos con búsqueda de texto y vectorial, etiquetas de relevancia (criterios en [`eval/LABELING.md`](eval/LABELING.md)) y umbrales de `precision@10` y `nDCG@10`. `pnpm eval:run` falla si la calidad baja de esos umbrales.
+- **Evaluación de relevancia.** `backend/eval/` contiene perfiles de prueba, candidatos obtenidos con búsqueda de texto y vectorial, etiquetas de relevancia (criterios en [`backend/eval/LABELING.md`](backend/eval/LABELING.md)) y umbrales de `precision@10` y `nDCG@10`. `pnpm eval:run` falla si la calidad baja de esos umbrales.
 - **Puerta de calidad.** `pnpm verify` ejecuta compilación, lint, pruebas, arquitectura, migraciones sobre una base vacía, OpenAPI al día, cobertura de datos reales y evaluación de relevancia, y responde con una línea por cada comprobación.
 - La calidad de los datos de la fuente se reporta como advertencia con un piso de seguridad, porque no depende del proyecto.
 
@@ -218,6 +218,8 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
+Ejecuta Compose desde la raíz. Los servicios que compilan el backend usan `backend/Dockerfile` con la raíz como contexto para incluir el workspace y su lockfile.
+
 Esto levanta PostgreSQL con pgvector (puerto `5433`), Redis, Mailpit (SMTP `1025`, bandeja web `8025`), aplica las migraciones y arranca la API (`3000`) y el worker.
 
 | URL                                | Qué es                                     |
@@ -229,16 +231,28 @@ Esto levanta PostgreSQL con pgvector (puerto `5433`), Redis, Mailpit (SMTP `1025
 
 ### Desarrollo local
 
-Node.js 24 y pnpm:
+El workspace usa Node.js 24 y pnpm 12.4.2. `backend/` contiene la API, el worker, las migraciones, los tests y las herramientas de evaluación. `frontend/` contiene el manifiesto del paquete reservado para el frontend. Cuando se apruebe su stack, añade allí sus dependencias y scripts mediante `pnpm --filter pliegos-frontend`, usando el lockfile de la raíz.
 
 ```bash
-pnpm install
+cp .env.example .env # si todavía no existe
+pnpm install --frozen-lockfile
 docker compose up -d postgres redis mailpit
 pnpm db:migrate
 pnpm start:dev          # API y worker en un solo proceso
 ```
 
-Para separar procesos: `pnpm build`, luego `pnpm start:api` y `pnpm start:worker`.
+Conserva `.env` en la raíz. Para usar Ollama en el host al ejecutar el backend fuera de Docker, configura `OLLAMA_BASE_URL=http://localhost:11434`.
+
+Para separar los procesos, ejecuta `pnpm build` y luego inicia cada uno en una terminal:
+
+```bash
+ROLE=api pnpm start:api
+ROLE=worker pnpm start:worker
+```
+
+Los puntos de entrada compilados son `backend/dist/src/main.js` y `backend/dist/src/worker.js`. Para invocarlos directamente con Node, usa `backend/` como directorio de trabajo. Las migraciones SQL se aplican en orden desde `backend/migrations/`.
+
+Desde la raíz, `pnpm typecheck` reemplaza a `pnpm exec tsc --noEmit`. Los scripts del backend también se pueden ejecutar desde `backend/` o con `pnpm --filter pliegos-backend <script>`. El formato se verifica desde la raíz para todo el workspace y desde el paquete para el backend.
 
 ### Primer recorrido por la API
 
@@ -267,7 +281,7 @@ Para cargar datos hay que ejecutar un sync como administrador: `pnpm admin:creat
 
 ## API
 
-La especificación completa está en [`openapi.json`](openapi.json). Resumen por área:
+La especificación completa está en [`backend/openapi.json`](backend/openapi.json). Resumen por área:
 
 | Área            | Rutas principales                                                                                                                           |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -305,17 +319,21 @@ Todas las variables se validan con Zod al arrancar y el proceso falla con un men
 
 ## Scripts útiles
 
-| Script                                              | Para qué sirve                                                               |
-| --------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `pnpm test`                                         | Suite completa (requiere Postgres y Redis)                                   |
-| `pnpm verify`                                       | Puerta de calidad del backend                                                |
-| `pnpm db:migrate`                                   | Aplica las migraciones pendientes                                            |
-| `pnpm reindex`                                      | Genera embeddings de las oportunidades recomendables pendientes (reanudable) |
-| `pnpm audit:data`                                   | Informe de calidad y cobertura de los datos                                  |
-| `pnpm eval:export` · `pnpm eval:run`                | Genera candidatos y mide la relevancia contra las etiquetas                  |
-| `pnpm backfill:departments` · `pnpm resync:unknown` | Mantenimiento de datos                                                       |
-| `pnpm check:arch`                                   | Reglas de la arquitectura hexagonal                                          |
-| `pnpm admin:create`                                 | Crea un usuario administrador                                                |
+| Script                                              | Para qué sirve                                                                             |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `pnpm test`                                         | Suite completa (requiere Postgres y Redis)                                                 |
+| `pnpm test:integration`                             | Subconjunto de persistencia, jobs y E2E automatizados con Postgres y Redis desechables     |
+| `pnpm test:cov`                                     | Suite completa con cobertura en `backend/coverage/`                                        |
+| `pnpm build` · `pnpm typecheck`                     | Compilación en `backend/dist/` y comprobación de tipos                                     |
+| `pnpm lint` · `pnpm format:check`                   | Reglas ESLint del backend y formato del workspace                                          |
+| `pnpm verify`                                       | Puerta de calidad con recreación de `pliegos_verify`. Úsala con infraestructura desechable |
+| `pnpm db:migrate`                                   | Aplica las migraciones pendientes                                                          |
+| `pnpm reindex`                                      | Genera embeddings de las oportunidades recomendables pendientes (reanudable)               |
+| `pnpm audit:data`                                   | Informe de calidad y cobertura de los datos                                                |
+| `pnpm eval:export` · `pnpm eval:run`                | Genera candidatos y mide la relevancia contra las etiquetas                                |
+| `pnpm backfill:departments` · `pnpm resync:unknown` | Mantenimiento de datos                                                                     |
+| `pnpm check:arch` · `pnpm check:arch:all`           | Reglas de arquitectura con y sin las exclusiones históricas                                |
+| `pnpm admin:create`                                 | Crea un usuario administrador                                                              |
 
 ---
 

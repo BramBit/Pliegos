@@ -47,8 +47,7 @@ interface CandidateRow {
 }
 
 async function main() {
-  const rootDir = path.resolve(__dirname, '../..');
-  const envPath = path.join(rootDir, '.env');
+  const envPath = path.resolve(__dirname, '../../../.env');
   if (fs.existsSync(envPath)) {
     process.loadEnvFile(envPath);
   }

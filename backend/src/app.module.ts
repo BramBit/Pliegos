@@ -21,6 +21,7 @@ import { resolveSecurityIp } from './modules/shared/infrastructure/http/security
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: '../.env',
     }),
     EnvModule,
     BullModule.forRootAsync({
