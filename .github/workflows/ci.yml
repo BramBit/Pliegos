@@ -57,10 +57,10 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
-      - name: Format check
+      - name: Biome format check
         run: pnpm format:check
 
-      - name: Lint
+      - name: Lint (Biome and compatibility rules)
         run: pnpm lint
 
       - name: Architecture boundaries check

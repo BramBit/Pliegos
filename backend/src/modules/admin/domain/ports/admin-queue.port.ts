@@ -7,7 +7,12 @@ export interface EnqueueSyncOptions {
 }
 
 export type JobStatusType =
-  'waiting' | 'active' | 'completed' | 'failed' | 'delayed' | 'unknown';
+  | 'waiting'
+  | 'active'
+  | 'completed'
+  | 'failed'
+  | 'delayed'
+  | 'unknown';
 
 export interface JobStatusDto {
   readonly jobId: string;

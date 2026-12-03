@@ -8,7 +8,9 @@ import {
 } from '../../domain/ports/pipeline-run-repository.port';
 
 @Injectable()
-export class PostgresPipelineRunRepository implements PipelineRunRepositoryPort {
+export class PostgresPipelineRunRepository
+  implements PipelineRunRepositoryPort
+{
   constructor(@Inject(DATABASE_POOL) private readonly pool: Pool) {}
 
   async startRun(kind: PipelineRunKind): Promise<string> {

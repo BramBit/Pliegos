@@ -269,7 +269,10 @@ export class MatchedFactorDto {
     example: 'semanticSimilarity',
   })
   factor!:
-    'semanticSimilarity' | 'categoryMatch' | 'amountFit' | 'locationMatch';
+    | 'semanticSimilarity'
+    | 'categoryMatch'
+    | 'amountFit'
+    | 'locationMatch';
 
   @ApiProperty({ example: 0.85 })
   score!: number;

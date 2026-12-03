@@ -9,7 +9,7 @@ describe('Verify Aggregation (P8.4)', () => {
   it('returns exitCode 0 when all checks PASS', () => {
     const fakeChecks: CheckResult[] = [
       { id: 1, name: 'tsc --noEmit', status: 'PASS' },
-      { id: 2, name: 'eslint', status: 'PASS' },
+      { id: 2, name: 'lint', status: 'PASS' },
       { id: 3, name: 'pnpm test', status: 'PASS' },
     ];
 
@@ -20,7 +20,7 @@ describe('Verify Aggregation (P8.4)', () => {
     expect(result.failCount).toBe(0);
     expect(result.lines).toEqual([
       '[PASS] Check 1: tsc --noEmit',
-      '[PASS] Check 2: eslint',
+      '[PASS] Check 2: lint',
       '[PASS] Check 3: pnpm test',
       'PASS 3, WARN 0, FAIL 0',
     ]);
@@ -56,7 +56,7 @@ describe('Verify Aggregation (P8.4)', () => {
       { id: 1, name: 'tsc --noEmit', status: 'PASS' },
       {
         id: 2,
-        name: 'eslint',
+        name: 'lint',
         status: 'FAIL',
         reason: 'syntax error in main.ts',
       },

@@ -1,7 +1,10 @@
 import { OpportunityStatus } from './opportunity.value-objects';
 
 export type OpportunitySortField =
-  'publishedAt' | 'closingDate' | 'amount' | 'relevance';
+  | 'publishedAt'
+  | 'closingDate'
+  | 'amount'
+  | 'relevance';
 export type SortOrder = 'asc' | 'desc';
 
 export interface OpportunityFilters {
