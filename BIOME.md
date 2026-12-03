@@ -55,3 +55,7 @@ Las reglas base desactivadas en el alcance TypeScript son `constructor-super`, `
 - Se formatean archivos JS, TS, JSON, YAML y Markdown. Las reglas de JavaScript se aplican al código JS y TS. La configuración de decoradores de parámetros admite la sintaxis que usa NestJS.
 - Se excluyen `node_modules`, los directorios `dist/` y `coverage/` en la raíz y en los paquetes, el lockfile, el OpenAPI versionado, `backend/eval/LABELING.md`, el directorio local `docs/`, metadatos Git, archivos de entorno y configuración personal. Los directorios homónimos dentro de código fuente siguen bajo lint.
 - YAML y Markdown se comprueban por formato. SQL, shell y archivos HTTP quedan fuera del conjunto de lenguajes formateados por la configuración. Las migraciones, el OpenAPI y los fixtures conservan su contenido.
+
+## Pruebas de compatibilidad
+
+Ejecuta `pnpm test:lint-compat` desde la raíz o desde `backend/`. El workflow de CI ejecuta el mismo comando como paso obligatorio. La suite usa el ejecutor de Node.js con fixtures temporales. Comprueba el complemento y los controles de Biome que completan la política, con casos aceptados y rechazados y aserciones sobre regla, severidad y código de salida. Se ejecuta sin PostgreSQL, Redis, SECOP ni Ollama.

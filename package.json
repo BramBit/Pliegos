@@ -30,7 +30,8 @@
     "verify": "pnpm --dir backend run verify",
     "typecheck": "pnpm --dir backend run typecheck",
     "test:integration": "pnpm --dir backend run test:integration",
-    "format:fix": "biome format --write ."
+    "format:fix": "biome format --write .",
+    "test:lint-compat": "pnpm --dir backend run test:lint-compat"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9"

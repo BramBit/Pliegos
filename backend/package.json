@@ -32,7 +32,8 @@
     "typecheck": "tsc --noEmit",
     "test:integration": "pnpm test --testPathPatterns='(postgres-(alert|opportunity|profile|recommendation|user|watch)\\.repository|legacy-repair|tiered-search|pgvector\\.adapter|analyze-opportunity\\.job|scan-deadlines\\.use-case|migrator|api-e2e|sync-recommendations-e2e)\\.spec\\.ts$'",
     "lint:compat": "node scripts/lint-compat.mjs",
-    "format:fix": "biome format --write ."
+    "format:fix": "biome format --write .",
+    "test:lint-compat": "node --test scripts/lint-compat.test.mjs"
   },
   "keywords": [
     "secop",

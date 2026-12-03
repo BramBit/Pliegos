@@ -63,6 +63,9 @@ jobs:
       - name: Lint (Biome and compatibility rules)
         run: pnpm lint
 
+      - name: Lint compatibility tests
+        run: pnpm test:lint-compat
+
       - name: Architecture boundaries check
         run: pnpm check:arch
 
