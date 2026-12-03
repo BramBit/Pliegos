@@ -1,5 +1,9 @@
 export type PipelineRunKind =
-  'sync' | 'analysis' | 'refresh' | 'deadlines' | 'alerts';
+  | 'sync'
+  | 'analysis'
+  | 'refresh'
+  | 'deadlines'
+  | 'alerts';
 export type PipelineRunStatus = 'running' | 'completed' | 'failed';
 
 export interface PipelineRun {

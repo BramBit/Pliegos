@@ -192,7 +192,7 @@ Una IP seleccionada inválida devuelve `400`. `X-Real-IP` queda fuera de la reso
 ## Calidad y verificación
 
 - Más de 500 pruebas automatizadas (unitarias, de integración con Postgres real y de extremo a extremo de la API).
-- TypeScript en modo estricto, ESLint, Prettier y reglas de arquitectura con `dependency-cruiser`.
+- TypeScript en modo estricto, Biome y reglas de arquitectura con `dependency-cruiser`.
 - **Evaluación de relevancia.** `backend/eval/` contiene perfiles de prueba, candidatos obtenidos con búsqueda de texto y vectorial, etiquetas de relevancia (criterios en [`backend/eval/LABELING.md`](backend/eval/LABELING.md)) y umbrales de `precision@10` y `nDCG@10`. `pnpm eval:run` falla si la calidad baja de esos umbrales.
 - **Puerta de calidad.** `pnpm verify` ejecuta compilación, lint, pruebas, arquitectura, migraciones sobre una base vacía, OpenAPI al día, cobertura de datos reales y evaluación de relevancia, y responde con una línea por cada comprobación.
 - La calidad de los datos de la fuente se reporta como advertencia con un piso de seguridad, porque no depende del proyecto.
@@ -325,7 +325,7 @@ Todas las variables se validan con Zod al arrancar y el proceso falla con un men
 | `pnpm test:integration`                             | Subconjunto de persistencia, jobs y E2E automatizados con Postgres y Redis desechables     |
 | `pnpm test:cov`                                     | Suite completa con cobertura en `backend/coverage/`                                        |
 | `pnpm build` · `pnpm typecheck`                     | Compilación en `backend/dist/` y comprobación de tipos                                     |
-| `pnpm lint` · `pnpm format:check`                   | Reglas ESLint del backend y formato del workspace                                          |
+| `pnpm lint` · `pnpm format:check`                   | Lint y formato del workspace con Biome                                                     |
 | `pnpm verify`                                       | Puerta de calidad con recreación de `pliegos_verify`. Úsala con infraestructura desechable |
 | `pnpm db:migrate`                                   | Aplica las migraciones pendientes                                                          |
 | `pnpm reindex`                                      | Genera embeddings de las oportunidades recomendables pendientes (reanudable)               |
@@ -334,6 +334,8 @@ Todas las variables se validan con Zod al arrancar y el proceso falla con un men
 | `pnpm backfill:departments` · `pnpm resync:unknown` | Mantenimiento de datos                                                                     |
 | `pnpm check:arch` · `pnpm check:arch:all`           | Reglas de arquitectura con y sin las exclusiones históricas                                |
 | `pnpm admin:create`                                 | Crea un usuario administrador                                                              |
+
+`pnpm lint:fix` aplica correcciones seguras de Biome. `pnpm format:fix` aplica formato. Desde `backend/`, ambos comandos se limitan al paquete. El editor puede organizar imports mediante la acción de Biome con el orden de los imports por efecto lateral preservado. Consulta la [matriz de paridad](BIOME.md) para ver los controles heredados y las excepciones.
 
 ---
 

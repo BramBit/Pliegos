@@ -22,16 +22,18 @@
     "check:ollama": "pnpm --dir backend run check:ollama",
     "e2e": "pnpm --dir backend run e2e",
     "admin:create": "pnpm --dir backend run admin:create",
-    "lint": "pnpm --dir backend run lint",
-    "lint:fix": "pnpm --dir backend run lint:fix",
-    "format:check": "prettier --check .",
+    "lint": "biome lint --max-diagnostics=none . && pnpm --dir backend run lint:compat ..",
+    "lint:fix": "biome lint --write --max-diagnostics=none . && pnpm --dir backend run lint:compat ..",
+    "format:check": "biome format .",
     "check:arch": "pnpm --dir backend run check:arch",
     "check:arch:all": "pnpm --dir backend run check:arch:all",
     "verify": "pnpm --dir backend run verify",
     "typecheck": "pnpm --dir backend run typecheck",
-    "test:integration": "pnpm --dir backend run test:integration"
+    "test:integration": "pnpm --dir backend run test:integration",
+    "format:fix": "biome format --write .",
+    "test:lint-compat": "pnpm --dir backend run test:lint-compat"
   },
   "devDependencies": {
-    "prettier": "^3.9.10"
+    "@biomejs/biome": "2.6.9"
   }
 }

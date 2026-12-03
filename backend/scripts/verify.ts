@@ -38,9 +38,9 @@ async function runCheck1(): Promise<CheckResult> {
 }
 
 async function runCheck2(): Promise<CheckResult> {
-  const name = 'eslint (errors only)';
+  const name = 'lint (errors block)';
   try {
-    execSync('pnpm exec eslint --quiet .', { stdio: 'pipe' });
+    execSync('pnpm lint', { stdio: 'pipe' });
     return { id: 2, name, status: 'PASS', passed: true };
   } catch (err: any) {
     return {
@@ -48,7 +48,7 @@ async function runCheck2(): Promise<CheckResult> {
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.stdout?.toString()?.trim() || 'ESLint errors found',
+      reason: err.stderr?.toString()?.trim() || 'Lint errors found',
     };
   }
 }

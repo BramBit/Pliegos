@@ -104,7 +104,9 @@ const UPSERT_OPPORTUNITY_SQL = `
 `;
 
 @Injectable()
-export class PostgresOpportunityRepository implements OpportunityRepositoryPort {
+export class PostgresOpportunityRepository
+  implements OpportunityRepositoryPort
+{
   private readonly logger = new Logger(PostgresOpportunityRepository.name);
 
   constructor(private readonly pool: Pool) {}
@@ -667,7 +669,8 @@ export class PostgresOpportunityRepository implements OpportunityRepositoryPort 
           'amount' | 'department' | 'category' | 'closing'
         >,
         statusConfidence: (row.status_confidence ?? 'confirmed') as
-          'confirmed' | 'unconfirmed',
+          | 'confirmed'
+          | 'unconfirmed',
       })),
       total,
       page,

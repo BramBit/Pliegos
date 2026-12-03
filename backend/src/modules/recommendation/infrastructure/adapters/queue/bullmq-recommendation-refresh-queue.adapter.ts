@@ -11,7 +11,8 @@ export const DRAIN_RECOMMENDATION_INVALIDATION_JOB_NAME =
 const DRAIN_ENQUEUE_TIMEOUT_MS = 5000;
 
 export type RefreshRecommendationsJobPayload =
-  { readonly profileId: ProfileId } | { readonly kind: 'invalidation' };
+  | { readonly profileId: ProfileId }
+  | { readonly kind: 'invalidation' };
 
 export interface IRefreshQueueLike {
   add(

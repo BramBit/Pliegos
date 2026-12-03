@@ -53,7 +53,10 @@ export interface Requirement {
 
 export interface MatchedFactor {
   readonly factor:
-    'semanticSimilarity' | 'categoryMatch' | 'amountFit' | 'locationMatch';
+    | 'semanticSimilarity'
+    | 'categoryMatch'
+    | 'amountFit'
+    | 'locationMatch';
   readonly score: number; // 0..1
   readonly description: string; // human-readable, e.g. "Coincide con tu categoría de interés"
 }

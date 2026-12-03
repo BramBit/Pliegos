@@ -57,7 +57,9 @@ interface RecommendationRunRow {
 }
 
 @Injectable()
-export class PostgresRecommendationRepository implements RecommendationRepositoryPort {
+export class PostgresRecommendationRepository
+  implements RecommendationRepositoryPort
+{
   constructor(private readonly pool: Pool) {}
 
   async save(recommendation: Recommendation): Promise<void> {
