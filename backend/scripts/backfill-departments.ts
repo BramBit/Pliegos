@@ -4,7 +4,7 @@ import { Pool } from 'pg';
 import { canonicalizeDepartment } from '../src/modules/shared/domain/colombian-departments';
 
 async function main() {
-  const envPath = path.resolve(process.cwd(), '.env');
+  const envPath = path.resolve(__dirname, '../../../.env');
   if (fs.existsSync(envPath)) {
     process.loadEnvFile(envPath);
   }

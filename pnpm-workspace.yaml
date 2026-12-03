@@ -1,3 +1,7 @@
+packages:
+  - backend
+  - frontend
+
 allowBuilds:
   '@parcel/watcher': true
   '@scarf/scarf': true

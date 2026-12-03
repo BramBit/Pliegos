@@ -28,7 +28,7 @@ async function main() {
     );
     const fixturePath = path.join(
       __dirname,
-      '../src/modules/opportunity/infrastructure/adapters/secop/fixtures/secop-sample.fixture.json',
+      '../../src/modules/opportunity/infrastructure/adapters/secop/fixtures/secop-sample.fixture.json',
     );
     const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
     sourceOpp = secop.mapToSourceOpportunity(fixture[0]);

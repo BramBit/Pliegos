@@ -2,6 +2,9 @@ dist
 node_modules
 coverage
 pnpm-lock.yaml
-eval/LABELING.md
-openapi.json
+backend/eval/LABELING.md
+backend/openapi.json
+.agents/
+.codex/
+AGENTS.md
 

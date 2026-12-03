@@ -115,7 +115,7 @@ export function isWorkerRole(source: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 export function requireTestDatabaseUrl(): string {
-  const envPath = path.resolve(process.cwd(), '.env');
+  const envPath = path.resolve(process.cwd(), '../.env');
   if (!process.env.TEST_DATABASE_URL && fs.existsSync(envPath)) {
     for (const line of fs.readFileSync(envPath, 'utf8').split('\n')) {
       const match = /^\s*TEST_DATABASE_URL\s*=\s*(.+?)\s*$/.exec(line);

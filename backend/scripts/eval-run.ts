@@ -54,7 +54,7 @@ function ndcgAtK(grades: Grade[], k: number): number {
 
 async function main() {
   const rootDir = path.resolve(__dirname, '../..');
-  const envPath = path.join(rootDir, '.env');
+  const envPath = path.resolve(rootDir, '../.env');
   if (fs.existsSync(envPath)) {
     process.loadEnvFile(envPath);
   }
