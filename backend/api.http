@@ -7,7 +7,7 @@
 ###   1. Public & Documentation: GET /health/live, GET /health/ready, GET /api-json, GET /reference
 ###   2. Auth: POST /auth/register, POST /auth/login, GET /auth/me, POST /auth/refresh, POST /auth/logout
 ###   3. Profiles: POST /profiles (201), GET /profiles (Page), GET /profiles/:id, PUT /profiles/:id
-###   4. Opportunities: GET /opportunities, GET /opportunities/:id
+###   4. Opportunities: listing, detail and official document index
 ###   5. Recommendations Feed: GET /profiles/:id/recommendations
 ###   6. Feedback & Watch Sync: POST /recommendations/:id/feedback, DELETE /recommendations/:id/feedback
 ###   7. Watchlist & Summary: POST/DELETE /profiles/:id/watches/:oppId, GET /profiles/:id/watches, GET /profiles/:id/summary
@@ -266,6 +266,36 @@ Accept: application/json
 # Retrieves detailed information for a single opportunity
 # @name getOpportunityDetail
 GET {{baseUrl}}/opportunities/{{opportunityId}}
+Authorization: Bearer {{userToken}}
+Accept: application/json
+
+###
+
+# Lists official SECOP II document metadata by portfolio. Check coverage.status before treating an empty page as an empty index.
+# @name getOpportunityDocuments
+GET {{baseUrl}}/opportunities/{{opportunityId}}/documents?page=1&pageSize=20
+Authorization: Bearer {{userToken}}
+Accept: application/json
+
+###
+
+# Replace ./example.pdf with a local PDF before sending this request.
+# @name uploadOpportunityDocument
+POST {{baseUrl}}/opportunities/{{opportunityId}}/document-uploads
+Authorization: Bearer {{userToken}}
+Content-Type: multipart/form-data; boundary=pliegos-pdf
+
+--pliegos-pdf
+Content-Disposition: form-data; name="file"; filename="example.pdf"
+Content-Type: application/pdf
+
+< ./example.pdf
+--pliegos-pdf--
+
+###
+
+# @name getOpportunityDocumentUpload
+GET {{baseUrl}}/opportunities/{{opportunityId}}/document-uploads/{{uploadOpportunityDocument.response.body.$.fileId}}
 Authorization: Bearer {{userToken}}
 Accept: application/json
 

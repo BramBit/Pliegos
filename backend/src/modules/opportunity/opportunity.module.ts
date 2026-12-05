@@ -1,5 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { BullModule, getQueueToken } from '@nestjs/bullmq';
+import { MulterModule } from '@nestjs/platform-express';
 import { Queue } from 'bullmq';
 import { Pool } from 'pg';
 import { DATABASE_POOL } from '../shared/infrastructure/persistence/database.module';
@@ -44,6 +45,32 @@ import { SearchOpportunitiesUseCase } from './application/use-cases/search-oppor
 import { GetOpportunityByIdUseCase } from './application/use-cases/get-opportunity-by-id.use-case';
 import { AnalyzeOpportunityJob } from './infrastructure/jobs/analyze-opportunity.job';
 import { OpportunityController } from './infrastructure/controllers/opportunity.controller';
+import { ListOpportunityDocumentsUseCase } from './application/use-cases/list-opportunity-documents.use-case';
+import {
+  OPPORTUNITY_DOCUMENT_SOURCE_PORT,
+  OpportunityDocumentSourcePort,
+} from './domain/ports/opportunity-document-source.port';
+import { SecopDocumentIndexAdapter } from './infrastructure/adapters/secop/secop-document-index.adapter';
+import { OpportunityDocumentsController } from './infrastructure/controllers/opportunity-documents.controller';
+import {
+  DocumentUploadAdmission,
+  OpportunityDocumentUploadsController,
+  PdfMultipartInterceptor,
+} from './infrastructure/controllers/opportunity-document-uploads.controller';
+import {
+  GetOpportunityDocumentUpload,
+  ProcessOpportunityDocument,
+  UploadOpportunityDocument,
+} from './application/use-cases/document-upload.use-cases';
+import {
+  DOCUMENT_UPLOAD_REPOSITORY,
+  DocumentUploadRepository,
+  PDF_EXTRACTOR,
+  PdfExtractor,
+} from './domain/ports/document-upload.port';
+import { PostgresDocumentUploadRepository } from './infrastructure/adapters/document/postgres-document-upload.repository';
+import { SandboxedPdfExtractor } from './infrastructure/adapters/document/sandboxed-pdf-extractor';
+import { ProcessOpportunityDocumentJob } from './infrastructure/jobs/process-opportunity-document.job';
 import { ENV, Env, isWorkerRole } from '../../config/env';
 
 @Module({
@@ -52,9 +79,104 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     AlertModule,
     forwardRef(() => RecommendationModule),
     BullModule.registerQueue({ name: ANALYSIS_QUEUE_NAME }),
+    MulterModule.registerAsync({
+      inject: [ENV],
+      useFactory: (env: Env) => ({
+        limits: {
+          fileSize: env.DOCUMENT_PDF_MAX_BYTES,
+          files: 1,
+          fields: 1,
+          fieldSize: 1024,
+          fieldNameSize: 32,
+          parts: 3,
+        },
+      }),
+    }),
   ],
-  controllers: [OpportunityController],
+  controllers: [
+    OpportunityController,
+    OpportunityDocumentsController,
+    OpportunityDocumentUploadsController,
+  ],
   providers: [
+    DocumentUploadAdmission,
+    PdfMultipartInterceptor,
+    {
+      provide: DOCUMENT_UPLOAD_REPOSITORY,
+      inject: [DATABASE_POOL],
+      useFactory: (pool: Pool) => new PostgresDocumentUploadRepository(pool),
+    },
+    {
+      provide: PDF_EXTRACTOR,
+      inject: [ENV],
+      useFactory: (env: Env) =>
+        new SandboxedPdfExtractor({
+          maxBytes: env.DOCUMENT_PDF_MAX_BYTES,
+          maxPages: env.DOCUMENT_PDF_MAX_PAGES,
+          timeoutMs: env.DOCUMENT_PDF_TIMEOUT_MS,
+          processTimeoutMs: env.DOCUMENT_PDF_PROCESS_TIMEOUT_MS,
+          ocrPageTimeoutMs: env.DOCUMENT_PDF_OCR_PAGE_TIMEOUT_MS,
+          ocrMaxPages: env.DOCUMENT_PDF_OCR_MAX_PAGES,
+          memoryMb: env.DOCUMENT_PDF_MEMORY_MB,
+          maxTextBytes: env.DOCUMENT_PDF_MAX_TEXT_BYTES,
+        }),
+    },
+    {
+      provide: UploadOpportunityDocument,
+      inject: [
+        OPPORTUNITY_DOCUMENT_SOURCE_PORT,
+        DOCUMENT_UPLOAD_REPOSITORY,
+        PDF_EXTRACTOR,
+        ENV,
+      ],
+      useFactory: (
+        index: OpportunityDocumentSourcePort,
+        repository: DocumentUploadRepository,
+        extractor: PdfExtractor,
+        env: Env,
+      ) =>
+        new UploadOpportunityDocument(
+          index,
+          repository,
+          extractor,
+          env.DOCUMENT_PDF_MAX_BYTES,
+        ),
+    },
+    {
+      provide: GetOpportunityDocumentUpload,
+      inject: [DOCUMENT_UPLOAD_REPOSITORY],
+      useFactory: (repository: DocumentUploadRepository) =>
+        new GetOpportunityDocumentUpload(repository),
+    },
+    {
+      provide: ProcessOpportunityDocument,
+      inject: [DOCUMENT_UPLOAD_REPOSITORY, PDF_EXTRACTOR, ENV],
+      useFactory: (
+        repository: DocumentUploadRepository,
+        extractor: PdfExtractor,
+        env: Env,
+      ) =>
+        new ProcessOpportunityDocument(
+          repository,
+          extractor,
+          env.DOCUMENT_PDF_PROCESS_TIMEOUT_MS + 15000,
+        ),
+    },
+    ...(isWorkerRole() ? [ProcessOpportunityDocumentJob] : []),
+    {
+      provide: OPPORTUNITY_DOCUMENT_SOURCE_PORT,
+      inject: [ENV],
+      useFactory: (env: Env) =>
+        new SecopDocumentIndexAdapter(env.SECOP_APP_TOKEN),
+    },
+    {
+      provide: ListOpportunityDocumentsUseCase,
+      inject: [OPPORTUNITY_REPOSITORY_PORT, OPPORTUNITY_DOCUMENT_SOURCE_PORT],
+      useFactory: (
+        repo: OpportunityRepositoryPort,
+        source: OpportunityDocumentSourcePort,
+      ) => new ListOpportunityDocumentsUseCase(repo, source),
+    },
     {
       provide: OPPORTUNITY_REPOSITORY_PORT,
       useFactory: (pool: Pool) => new PostgresOpportunityRepository(pool),

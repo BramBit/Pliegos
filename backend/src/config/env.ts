@@ -60,6 +60,16 @@ const envSchema = z.object({
   SECOP_SYNC_WINDOW_DAYS: positiveInt.default(14),
 
   ANALYSIS_CONCURRENCY: positiveInt.default(2),
+  DOCUMENT_PDF_MAX_BYTES: positiveInt
+    .max(20 * 1024 * 1024)
+    .default(5 * 1024 * 1024),
+  DOCUMENT_PDF_MAX_PAGES: positiveInt.max(500).default(100),
+  DOCUMENT_PDF_TIMEOUT_MS: positiveInt.max(30000).default(5000),
+  DOCUMENT_PDF_PROCESS_TIMEOUT_MS: positiveInt.max(120000).default(30000),
+  DOCUMENT_PDF_OCR_PAGE_TIMEOUT_MS: positiveInt.max(15000).default(5000),
+  DOCUMENT_PDF_OCR_MAX_PAGES: positiveInt.max(100).default(20),
+  DOCUMENT_PDF_MEMORY_MB: z.coerce.number().int().min(64).max(512).default(128),
+  DOCUMENT_PDF_MAX_TEXT_BYTES: positiveInt.max(256 * 1024).default(128 * 1024),
 
   SEMANTIC_COSINE_LOW: z.coerce.number().min(-1).max(1).default(0.4),
   SEMANTIC_COSINE_HIGH: z.coerce.number().min(-1).max(1).default(0.75),
