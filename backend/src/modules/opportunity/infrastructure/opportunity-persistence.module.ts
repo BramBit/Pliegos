@@ -1,3 +1,10 @@
+import { AiModule } from '../../shared/infrastructure/ai/ai.module';
+import {
+  EMBEDDER_PORT,
+  EmbedderPort,
+} from '../../recommendation/domain/ports/ai-provider.port';
+import { SEARCH_INDEX_PORT } from '../domain/ports/search-index.port';
+import { PgVectorAdapter } from './adapters/search/pgvector.adapter';
 import { Module } from '@nestjs/common';
 import { Pool } from 'pg';
 import {
@@ -8,14 +15,21 @@ import { OPPORTUNITY_REPOSITORY_PORT } from '../domain/ports/opportunity.reposit
 import { PostgresOpportunityRepository } from './adapters/persistence/postgres-opportunity.repository';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, AiModule],
   providers: [
     {
       provide: OPPORTUNITY_REPOSITORY_PORT,
       useFactory: (pool: Pool) => new PostgresOpportunityRepository(pool),
       inject: [DATABASE_POOL],
     },
+    {
+      provide: SEARCH_INDEX_PORT,
+      useFactory: (pool: Pool, embedder: EmbedderPort) => {
+        return new PgVectorAdapter({ pool, embedder });
+      },
+      inject: [DATABASE_POOL, EMBEDDER_PORT],
+    },
   ],
-  exports: [OPPORTUNITY_REPOSITORY_PORT],
+  exports: [OPPORTUNITY_REPOSITORY_PORT, SEARCH_INDEX_PORT],
 })
 export class OpportunityPersistenceModule {}

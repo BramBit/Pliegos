@@ -1,7 +1,5 @@
 import { Module } from '@nestjs/common';
-import { BullModule, getQueueToken } from '@nestjs/bullmq';
 import { MulterModule } from '@nestjs/platform-express';
-import { Queue } from 'bullmq';
 import { Pool } from 'pg';
 import { DATABASE_POOL } from '../shared/infrastructure/persistence/database.module';
 import { AiModule } from '../shared/infrastructure/ai/ai.module';
@@ -31,11 +29,7 @@ import { RecommendationModule } from '../recommendation/recommendation.module';
 import { AlertModule } from '../alert/alert.module';
 import { OpportunityPersistenceModule } from './infrastructure/opportunity-persistence.module';
 import { SecopAdapter } from './infrastructure/adapters/secop/secop.adapter';
-import { PgVectorAdapter } from './infrastructure/adapters/search/pgvector.adapter';
-import {
-  BullMQAnalysisQueueAdapter,
-  ANALYSIS_QUEUE_NAME,
-} from './infrastructure/adapters/queue/bullmq-analysis-queue.adapter';
+import { OpportunityAnalysisQueueModule } from './infrastructure/opportunity-analysis-queue.module';
 import {
   RECOMMENDATION_INVALIDATION_NOTIFIER,
   RecommendationInvalidationNotifier,
@@ -79,7 +73,7 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     AlertModule,
     RecommendationModule,
     OpportunityPersistenceModule,
-    BullModule.registerQueue({ name: ANALYSIS_QUEUE_NAME }),
+    OpportunityAnalysisQueueModule,
     MulterModule.registerAsync({
       inject: [ENV],
       useFactory: (env: Env) => ({
@@ -187,18 +181,6 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
           appToken: env.SECOP_APP_TOKEN,
         }),
     },
-    {
-      provide: SEARCH_INDEX_PORT,
-      useFactory: (pool: Pool, embedder: EmbedderPort) => {
-        return new PgVectorAdapter({ pool, embedder });
-      },
-      inject: [DATABASE_POOL, EMBEDDER_PORT],
-    },
-    {
-      provide: ANALYSIS_QUEUE_PORT,
-      useFactory: (queue: Queue) => new BullMQAnalysisQueueAdapter(queue),
-      inject: [getQueueToken(ANALYSIS_QUEUE_NAME)],
-    },
     ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),
     {
       provide: SyncOpportunitiesUseCase,
@@ -242,8 +224,7 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
   ],
   exports: [
     OpportunityPersistenceModule,
-    SEARCH_INDEX_PORT,
-    ANALYSIS_QUEUE_PORT,
+    OpportunityAnalysisQueueModule,
     ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),
     SyncOpportunitiesUseCase,
     SearchOpportunitiesUseCase,

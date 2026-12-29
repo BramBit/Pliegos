@@ -29,6 +29,7 @@ import { GetProfileSummaryUseCase } from './application/use-cases/get-profile-su
 import { RecommendationController } from './infrastructure/controllers/recommendation.controller';
 import { ProfileRecommendationsController } from './infrastructure/controllers/profile-recommendations.controller';
 import { ProfileModule } from '../profile/profile.module';
+import { OpportunityAnalysisQueueModule } from '../opportunity/infrastructure/opportunity-analysis-queue.module';
 import { OpportunityPersistenceModule } from '../opportunity/infrastructure/opportunity-persistence.module';
 import {
   PROFILE_REPOSITORY_PORT,
@@ -60,6 +61,7 @@ import { RECOMMENDATION_INVALIDATION_NOTIFIER } from './domain/ports/recommendat
     AiModule,
     ProfileModule,
     OpportunityPersistenceModule,
+    OpportunityAnalysisQueueModule,
     BullModule.registerQueue({ name: REFRESH_RECOMMENDATIONS_QUEUE_NAME }),
   ],
   controllers: [RecommendationController, ProfileRecommendationsController],
