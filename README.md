@@ -231,7 +231,7 @@ Esto levanta PostgreSQL con pgvector (puerto `5433`), Redis, Mailpit (SMTP `1025
 
 ### Desarrollo local
 
-El workspace usa Node.js 24 y pnpm 12.4.2. `backend/` contiene la API, el worker, las migraciones, los tests y las herramientas de evaluación. `frontend/` contiene el manifiesto del paquete reservado para el frontend. Cuando se apruebe su stack, añade allí sus dependencias y scripts mediante `pnpm --filter pliegos-frontend`, usando el lockfile de la raíz.
+El workspace usa Node.js 24 y pnpm 12.10.0. `backend/` contiene la API, el worker, las migraciones, los tests y las herramientas de evaluación. `frontend/` contiene el manifiesto del paquete reservado para el frontend. Cuando se apruebe su stack, añade allí sus dependencias y scripts mediante `pnpm --filter pliegos-frontend`, usando el lockfile de la raíz.
 
 ```bash
 cp .env.example .env # si todavía no existe
