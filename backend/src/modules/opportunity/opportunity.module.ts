@@ -71,6 +71,16 @@ import {
 import { PostgresDocumentUploadRepository } from './infrastructure/adapters/document/postgres-document-upload.repository';
 import { SandboxedPdfExtractor } from './infrastructure/adapters/document/sandboxed-pdf-extractor';
 import { ProcessOpportunityDocumentJob } from './infrastructure/jobs/process-opportunity-document.job';
+import { EvaluateParticipationRequirement } from './application/use-cases/evaluate-participation-requirement.use-case';
+import { EligibilityEvaluationsController } from './infrastructure/controllers/eligibility-evaluations.controller';
+import { PostgresEligibilityRepository } from './infrastructure/adapters/persistence/postgres-eligibility.repository';
+import { ProposeEligibilityRequirements } from './application/use-cases/propose-eligibility-requirements.use-case';
+import { EligibilityProposalsController } from './infrastructure/controllers/eligibility-proposals.controller';
+import { LocalEligibilityCandidateProposer } from './infrastructure/adapters/identification/local-eligibility-candidate-proposer';
+import { OllamaEligibilityCandidateProposer } from './infrastructure/adapters/identification/ollama-eligibility-candidate-proposer';
+import { ReviewEligibilityEvidence } from './application/use-cases/review-eligibility-evidence.use-case';
+import { EligibilityReviewController } from './infrastructure/controllers/eligibility-review.controller';
+import { PostgresEligibilityReviewRepository } from './infrastructure/adapters/persistence/postgres-eligibility-review.repository';
 import { ENV, Env, isWorkerRole } from '../../config/env';
 
 @Module({
@@ -97,9 +107,43 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     OpportunityController,
     OpportunityDocumentsController,
     OpportunityDocumentUploadsController,
+    EligibilityEvaluationsController,
+    EligibilityProposalsController,
+    EligibilityReviewController,
   ],
   providers: [
+    {
+      provide: ProposeEligibilityRequirements,
+      inject: [DATABASE_POOL, ENV],
+      useFactory: (pool: Pool, env: Env) =>
+        new ProposeEligibilityRequirements(
+          new PostgresEligibilityRepository(pool),
+          env.NODE_ENV === 'development' && env.ELIGIBILITY_LOCAL_OLLAMA
+            ? new OllamaEligibilityCandidateProposer(
+                env.OLLAMA_BASE_URL,
+                env.OLLAMA_CHAT_MODEL,
+                Math.min(env.OLLAMA_CHAT_TIMEOUT_MS, 30_000),
+              )
+            : new LocalEligibilityCandidateProposer(),
+        ),
+    },
+    {
+      provide: ReviewEligibilityEvidence,
+      inject: [DATABASE_POOL],
+      useFactory: (pool: Pool) =>
+        new ReviewEligibilityEvidence(
+          new PostgresEligibilityReviewRepository(pool),
+        ),
+    },
     DocumentUploadAdmission,
+    {
+      provide: EvaluateParticipationRequirement,
+      inject: [DATABASE_POOL],
+      useFactory: (pool: Pool) =>
+        new EvaluateParticipationRequirement(
+          new PostgresEligibilityRepository(pool),
+        ),
+    },
     PdfMultipartInterceptor,
     {
       provide: DOCUMENT_UPLOAD_REPOSITORY,

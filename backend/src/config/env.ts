@@ -45,6 +45,10 @@ const envSchema = z.object({
   REDIS_PORT: port,
 
   OLLAMA_BASE_URL: httpUrl,
+  ELIGIBILITY_LOCAL_OLLAMA: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   OLLAMA_EMBED_MODEL: nonEmpty,
   OLLAMA_CHAT_MODEL: nonEmpty,
   OLLAMA_EMBED_TIMEOUT_MS: positiveInt.default(30000),
