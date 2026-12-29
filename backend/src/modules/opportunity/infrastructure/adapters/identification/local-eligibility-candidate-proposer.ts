@@ -8,6 +8,7 @@ import {
   EXACT_PERIOD,
   LATEST_PERIOD,
   LIQUIDITY_THRESHOLD,
+  SUPERSESSION,
   ZERO_EXCEPTION,
 } from '../../../application/use-cases/propose-eligibility-requirements.use-case';
 
@@ -57,10 +58,7 @@ export class LocalEligibilityCandidateProposer
           ...contexts(pages, ZERO_EXCEPTION)
             .slice(0, 1)
             .map((ref) => ({ ...ref, purpose: 'exception' as const })),
-          ...contexts(
-            pages,
-            /\badenda\b[\s\S]{0,200}\b(?:modifica|sustituye|reemplaza|modificar|sustituir|reemplazar)\b/i,
-          )
+          ...contexts(pages, SUPERSESSION)
             .slice(0, 1)
             .map((ref) => ({ ...ref, purpose: 'supersession' as const })),
         ],

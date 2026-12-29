@@ -36,6 +36,8 @@ export const ZERO_EXCEPTION =
 export const LATEST_PERIOD = /último\s+año\s+fiscal/i;
 export const EXACT_PERIOD =
   /(?:corte\s+(?:al?|a fecha de)\s+)(\d{4}-\d{2}-\d{2}|\d{1,2}\s+de\s+[a-z]+\s+de\s+\d{4})/i;
+export const SUPERSESSION =
+  /\badenda\b[\s\S]{0,200}\b(?:modifica|sustituye|reemplaza|modificar|sustituir|reemplazar)\b/i;
 const SUBJECT =
   /(?:personas?\s+jur[ií]dicas?(?:\s+nacionales|\s+colombianas)|personas?\s+naturales\s+o\s+jur[ií]dicas\s+nacionales)/i;
 const PRIMARY_SECTIONS =
@@ -96,7 +98,14 @@ function selectPages(
         const primary = page.text.search(PRIMARY_SECTIONS);
         const index =
           primary >= 0 ? primary : page.text.search(FINANCIAL_SECTIONS);
-        const start = Math.max(0, index - 150);
+        const supersession = page.text.search(SUPERSESSION);
+        const contextStart =
+          supersession >= 0 &&
+          supersession < index &&
+          index - supersession < 3000
+            ? supersession
+            : index;
+        const start = Math.max(0, contextStart - 150);
         return {
           page: page.pageNumber,
           text: page.text.slice(start, start + 3500),

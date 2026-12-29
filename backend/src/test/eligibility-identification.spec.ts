@@ -96,6 +96,30 @@ describe('ProposeEligibilityRequirements', () => {
     ).toBe(true);
   });
 
+  it('keeps an adenda citation preceding the liquidity excerpt', async () => {
+    const { repo, session } = fixture();
+    const revised = [
+      'Adenda 001. La entidad requiere modificar el pliego definitivo.',
+      'Antecedentes de la modificación. '.repeat(8),
+      text,
+    ].join('\n');
+    session.loadDocuments.mockResolvedValue([
+      { ...document, pages: [{ ...page, text: revised }] },
+    ]);
+    await new ProposeEligibilityRequirements(
+      repo,
+      new LocalEligibilityCandidateProposer(),
+    ).execute(scope, 'file');
+    expect(session.addProposals.mock.calls[0][0][0].candidate.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          purpose: 'supersession',
+          quote: expect.stringContaining('Adenda 001'),
+        }),
+      ]),
+    );
+  });
+
   it('retains unsupported discovery results without a normalized rule', async () => {
     const { repo, session } = fixture();
     session.loadDocuments.mockResolvedValue([
