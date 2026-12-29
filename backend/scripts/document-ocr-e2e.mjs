@@ -1,6 +1,6 @@
 // Run against the image built by backend/Dockerfile. All services are disposable.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
@@ -14,6 +14,7 @@ const api = namespace + '-api';
 const worker = namespace + '-worker';
 const containers = [];
 const password = randomBytes(16).toString('hex');
+const jwtSecret = randomBytes(24).toString('hex');
 const db = 'pliegos_document_ocr_e2e';
 const client = readFileSync(
   new URL('./document-ocr-e2e.client.mjs', import.meta.url),
@@ -97,7 +98,7 @@ async function main() {
       '-e',
       'NODE_ENV=test',
       '-e',
-      'JWT_SECRET=' + randomBytes(24).toString('hex'),
+      'JWT_SECRET=' + jwtSecret,
       '-e',
       'REDIS_HOST=' + redis,
       '-e',
@@ -209,6 +210,20 @@ async function main() {
       'dist/src/worker.js',
     ]);
     phase('verifyPartialTimeout');
+  } catch (error) {
+    for (const name of containers.filter(
+      (container) => container === api || container.startsWith(worker),
+    )) {
+      const result = spawnSync('docker', ['logs', '--tail', '40', name], {
+        encoding: 'utf8',
+        timeout: 3000,
+      });
+      const logs = ((result.stdout ?? '') + (result.stderr ?? ''))
+        .replaceAll(password, '[REDACTED]')
+        .replaceAll(jwtSecret, '[REDACTED]');
+      console.error(name + ' recent logs\n' + logs);
+    }
+    throw error;
   } finally {
     for (const name of containers.reverse()) {
       docker(['rm', '-f', '-v', name]);
