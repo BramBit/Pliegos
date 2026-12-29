@@ -1,3 +1,16 @@
+import {
+  AUTH_CREDENTIALS,
+  LOGIN_ATTEMPTS,
+  type AuthCredentials,
+} from './application/ports/auth-credentials.port';
+import {
+  hashPassword,
+  verifyPassword,
+} from './infrastructure/security/password-hasher';
+import {
+  generateRefreshTokenString,
+  hashToken,
+} from './infrastructure/security/token-hasher';
 import { Module, Global } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
@@ -41,6 +54,16 @@ import { ENV, Env } from '../../config/env';
       inject: [DATABASE_POOL],
     },
     LoginThrottlerService,
+    { provide: LOGIN_ATTEMPTS, useExisting: LoginThrottlerService },
+    {
+      provide: AUTH_CREDENTIALS,
+      useValue: {
+        hashPassword,
+        verifyPassword,
+        createRefreshToken: generateRefreshTokenString,
+        hashRefreshToken: hashToken,
+      } satisfies AuthCredentials,
+    },
     RegisterUseCase,
     LoginUseCase,
     RefreshTokenUseCase,

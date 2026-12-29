@@ -1,4 +1,4 @@
-import { Module, forwardRef } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { BullModule, getQueueToken } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { Pool } from 'pg';
@@ -29,7 +29,7 @@ import { GetProfileSummaryUseCase } from './application/use-cases/get-profile-su
 import { RecommendationController } from './infrastructure/controllers/recommendation.controller';
 import { ProfileRecommendationsController } from './infrastructure/controllers/profile-recommendations.controller';
 import { ProfileModule } from '../profile/profile.module';
-import { OpportunityModule } from '../opportunity/opportunity.module';
+import { OpportunityPersistenceModule } from '../opportunity/infrastructure/opportunity-persistence.module';
 import {
   PROFILE_REPOSITORY_PORT,
   ProfileRepositoryPort,
@@ -59,7 +59,7 @@ import { RECOMMENDATION_INVALIDATION_NOTIFIER } from './domain/ports/recommendat
   imports: [
     AiModule,
     ProfileModule,
-    forwardRef(() => OpportunityModule),
+    OpportunityPersistenceModule,
     BullModule.registerQueue({ name: REFRESH_RECOMMENDATIONS_QUEUE_NAME }),
   ],
   controllers: [RecommendationController, ProfileRecommendationsController],

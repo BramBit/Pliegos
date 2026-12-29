@@ -63,10 +63,10 @@ describe('BullMQ Analysis Queue & Job Processing', () => {
 
   describe('BullMQAnalysisQueueAdapter', () => {
     it('enqueues analysis job with correct job name, payload, and retry policy', async () => {
-      const addedJobs: Array<{ name: string; data: any; opts?: any }> = [];
+      const addedJobs: Array<Parameters<IQueueLike['add']>> = [];
       const mockQueue: IQueueLike = {
         add: jest.fn(async (name, data, opts) => {
-          addedJobs.push({ name, data, opts });
+          addedJobs.push([name, data, opts]);
           return { id: 'job-1' };
         }),
       };
@@ -78,9 +78,9 @@ describe('BullMQ Analysis Queue & Job Processing', () => {
 
       expect(mockQueue.add).toHaveBeenCalledTimes(1);
       expect(addedJobs).toHaveLength(1);
-      expect(addedJobs[0].name).toBe(ANALYZE_OPPORTUNITY_JOB_NAME);
-      expect(addedJobs[0].data).toEqual({ opportunityId });
-      expect(addedJobs[0].opts).toEqual(
+      expect(addedJobs[0][0]).toBe(ANALYZE_OPPORTUNITY_JOB_NAME);
+      expect(addedJobs[0][1]).toEqual({ opportunityId });
+      expect(addedJobs[0][2]).toEqual(
         expect.objectContaining({
           attempts: 3,
           backoff: { type: 'exponential', delay: 2000 },
@@ -186,6 +186,16 @@ describe('BullMQ Analysis Queue & Job Processing', () => {
         fakeLogger,
         embedder,
       );
+    });
+
+    it('rejects an invalid queue payload before reading or writing opportunity data', async () => {
+      await expect(
+        processor.process({
+          data: { opportunityId: 'opp-1', summarize: 'false' },
+        }),
+      ).rejects.toThrow();
+      expect(mockOppRepo.findById).not.toHaveBeenCalled();
+      expect(mockOppRepo.withAnalysisLock).not.toHaveBeenCalled();
     });
 
     it('processes job: generates summary with safe <dato> prompt, empty requirements ([]), contentHash, indexes in pgvector, and persists via saveAnalysis', async () => {

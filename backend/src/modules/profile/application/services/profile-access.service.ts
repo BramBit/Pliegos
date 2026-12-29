@@ -6,7 +6,7 @@ import {
 import { ProfileId } from '../../../shared/domain/typed-id';
 import { Profile } from '../../domain/entities/profile.entity';
 import { createProfileNotFoundError } from '../../../shared/domain/errors';
-import { DomainErrorException } from '../../../shared/infrastructure/http/global-exception.filter';
+import { DomainErrorException } from '../../../shared/domain/domain-error.exception';
 
 @Injectable()
 export class ProfileAccessService {

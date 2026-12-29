@@ -9,7 +9,7 @@ import {
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import {
   ANALYSIS_QUEUE_NAME,
-  AnalyzeOpportunityJobPayload,
+  analysisJobPayload,
 } from '../adapters/queue/bullmq-analysis-queue.adapter';
 import {
   OPPORTUNITY_REPOSITORY_PORT,
@@ -40,7 +40,7 @@ import {
 export const MAX_SUMMARY_OUTPUT_CHARS = 600;
 export const FALLBACK_DESCRIPTION_CHARS = 300;
 
-export interface IJobLike<T = any> {
+export interface IJobLike<T = unknown> {
   data: T;
   id?: string;
 }
@@ -96,8 +96,8 @@ export class AnalyzeOpportunityJob extends WorkerHost {
    * Uses a Postgres session-level advisory lock per opportunity and persists only the
    * `analysis` column so concurrent updates (e.g. closing_date or status) are never overwritten.
    */
-  async process(job: IJobLike<AnalyzeOpportunityJobPayload>): Promise<void> {
-    const { opportunityId, summarize } = job.data;
+  async process(job: IJobLike): Promise<void> {
+    const { opportunityId, summarize } = analysisJobPayload.parse(job.data);
     const shouldSummarize = summarize !== false;
 
     const runWork = async () => {

@@ -1,6 +1,5 @@
 export * from './money.vo';
 export * from './relevance-score.vo';
-export * from './opportunity-filters';
 
 /**
  * Normalizes a UNSPSC category code: strips the 'V1.' prefix. Returns null for

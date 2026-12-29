@@ -1,4 +1,4 @@
-import { Module, forwardRef } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { BullModule, getQueueToken } from '@nestjs/bullmq';
 import { MulterModule } from '@nestjs/platform-express';
 import { Queue } from 'bullmq';
@@ -29,7 +29,7 @@ import {
 } from '../alert/domain/ports/alert.repository.port';
 import { RecommendationModule } from '../recommendation/recommendation.module';
 import { AlertModule } from '../alert/alert.module';
-import { PostgresOpportunityRepository } from './infrastructure/adapters/persistence/postgres-opportunity.repository';
+import { OpportunityPersistenceModule } from './infrastructure/opportunity-persistence.module';
 import { SecopAdapter } from './infrastructure/adapters/secop/secop.adapter';
 import { PgVectorAdapter } from './infrastructure/adapters/search/pgvector.adapter';
 import {
@@ -77,7 +77,8 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
   imports: [
     AiModule,
     AlertModule,
-    forwardRef(() => RecommendationModule),
+    RecommendationModule,
+    OpportunityPersistenceModule,
     BullModule.registerQueue({ name: ANALYSIS_QUEUE_NAME }),
     MulterModule.registerAsync({
       inject: [ENV],
@@ -178,11 +179,6 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
       ) => new ListOpportunityDocumentsUseCase(repo, source),
     },
     {
-      provide: OPPORTUNITY_REPOSITORY_PORT,
-      useFactory: (pool: Pool) => new PostgresOpportunityRepository(pool),
-      inject: [DATABASE_POOL],
-    },
-    {
       provide: OPPORTUNITY_SOURCE_PORT,
       inject: [ENV],
       useFactory: (env: Env) =>
@@ -245,7 +241,7 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     },
   ],
   exports: [
-    OPPORTUNITY_REPOSITORY_PORT,
+    OpportunityPersistenceModule,
     SEARCH_INDEX_PORT,
     ANALYSIS_QUEUE_PORT,
     ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),

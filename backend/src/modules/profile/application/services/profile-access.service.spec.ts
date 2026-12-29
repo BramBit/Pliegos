@@ -2,7 +2,7 @@ import { ProfileAccessService } from './profile-access.service';
 import { ProfileRepositoryPort } from '../../domain/ports/profile.repository.port';
 import { asProfileId, asUserId } from '../../../shared/domain/typed-id';
 import { Profile } from '../../domain/entities/profile.entity';
-import { DomainErrorException } from '../../../shared/infrastructure/http/global-exception.filter';
+import { DomainErrorException } from '../../../shared/domain/domain-error.exception';
 
 describe('ProfileAccessService', () => {
   let service: ProfileAccessService;

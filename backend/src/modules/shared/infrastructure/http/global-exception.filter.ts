@@ -10,22 +10,14 @@ import {
   Inject,
 } from '@nestjs/common';
 import {
-  AlertNotFoundError,
-  OpportunityNotFoundError,
-  ProfileNotFoundError,
-  RecommendationNotFoundError,
-  SourceUnavailableError,
-  ValidationError,
-} from '../../domain/errors';
+  DomainError,
+  DomainErrorException,
+} from '../../domain/domain-error.exception';
+export {
+  DomainError,
+  DomainErrorException,
+} from '../../domain/domain-error.exception';
 import { RequestWithId, resolveRequestId } from './request-id.middleware';
-
-export type DomainError =
-  | ValidationError
-  | ProfileNotFoundError
-  | OpportunityNotFoundError
-  | RecommendationNotFoundError
-  | AlertNotFoundError
-  | SourceUnavailableError;
 
 export interface ErrorEnvelope {
   readonly statusCode: number;
@@ -34,17 +26,6 @@ export interface ErrorEnvelope {
   readonly details?: unknown;
   readonly errors?: unknown;
   readonly requestId: string;
-}
-
-export class DomainErrorException extends Error {
-  constructor(public readonly domainError: DomainError) {
-    super(
-      'message' in domainError && domainError.message
-        ? domainError.message
-        : domainError.type,
-    );
-    this.name = 'DomainErrorException';
-  }
 }
 
 function isDomainErrorObject(value: unknown): value is DomainError {

@@ -1,4 +1,4 @@
-import { Module, forwardRef } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { Pool } from 'pg';
 import { DATABASE_POOL } from '../shared/infrastructure/persistence/database.module';
 import {
@@ -12,6 +12,7 @@ import {
 import { PostgresAlertRepository } from './infrastructure/adapters/persistence/postgres-alert.repository';
 import { SmtpEmailAdapter } from './infrastructure/adapters/email/smtp-email.adapter';
 import { ReviewFollowUpUseCase } from './application/use-cases/review-follow-up.use-case';
+import { PostgresDeadlineCandidates } from './infrastructure/adapters/persistence/postgres-deadline-candidates';
 import { ScanDeadlinesUseCase } from './application/use-cases/scan-deadlines.use-case';
 import { GetProfileAlertsUseCase } from './application/use-cases/get-profile-alerts.use-case';
 import { MarkAlertReadUseCase } from './application/use-cases/mark-alert-read.use-case';
@@ -21,7 +22,7 @@ import { AlertController } from './infrastructure/controllers/alert.controller';
 import { ProfileAlertsController } from './infrastructure/controllers/profile-alerts.controller';
 import { ENV, Env } from '../../config/env';
 import { ProfileModule } from '../profile/profile.module';
-import { OpportunityModule } from '../opportunity/opportunity.module';
+import { OpportunityPersistenceModule } from '../opportunity/infrastructure/opportunity-persistence.module';
 import {
   PROFILE_REPOSITORY_PORT,
   ProfileRepositoryPort,
@@ -32,7 +33,7 @@ import {
 } from '../opportunity/domain/ports/opportunity.repository.port';
 
 @Module({
-  imports: [ProfileModule, forwardRef(() => OpportunityModule)],
+  imports: [ProfileModule, OpportunityPersistenceModule],
   controllers: [AlertController, ProfileAlertsController],
   providers: [
     {
@@ -85,7 +86,7 @@ import {
         env: Env,
       ) =>
         new ScanDeadlinesUseCase(
-          pool,
+          new PostgresDeadlineCandidates(pool),
           alertRepo,
           clock,
           undefined,

@@ -1,15 +1,16 @@
+import { PostgresDeadlineCandidates } from '../modules/alert/infrastructure/adapters/persistence/postgres-deadline-candidates';
 import { Pool } from 'pg';
-import { requireTestDatabaseUrl } from '../../../shared/testing/test-database-url';
-import { migrateTestDatabase } from '../../../shared/testing/migrate-test-database';
-import { seedProfile, seedOpportunity } from '../../../shared/testing/seed';
-import { PostgresAlertRepository } from '../../infrastructure/adapters/persistence/postgres-alert.repository';
-import { ScanDeadlinesUseCase } from './scan-deadlines.use-case';
-import { FixedClock } from '../../../shared/domain/clock';
+import { requireTestDatabaseUrl } from '../modules/shared/testing/test-database-url';
+import { migrateTestDatabase } from '../modules/shared/testing/migrate-test-database';
+import { seedProfile, seedOpportunity } from '../modules/shared/testing/seed';
+import { PostgresAlertRepository } from '../modules/alert/infrastructure/adapters/persistence/postgres-alert.repository';
+import { ScanDeadlinesUseCase } from '../modules/alert/application/use-cases/scan-deadlines.use-case';
+import { FixedClock } from '../modules/shared/domain/clock';
 import {
   asOpportunityId,
   asProfileId,
   asRecommendationId,
-} from '../../../shared/domain/typed-id';
+} from '../modules/shared/domain/typed-id';
 
 const TEST_DATABASE_URL = requireTestDatabaseUrl();
 
@@ -64,7 +65,11 @@ describe('ScanDeadlinesUseCase (Real Test Database & FixedClock)', () => {
       [profileId, oppId],
     );
 
-    const useCase = new ScanDeadlinesUseCase(pool, alertRepo, clock);
+    const useCase = new ScanDeadlinesUseCase(
+      new PostgresDeadlineCandidates(pool),
+      alertRepo,
+      clock,
+    );
 
     // 1. First run: should create 1 DeadlineApproaching alert
     const res1 = await useCase.execute();
@@ -133,7 +138,11 @@ describe('ScanDeadlinesUseCase (Real Test Database & FixedClock)', () => {
       [profileId, oppId],
     );
 
-    const useCase = new ScanDeadlinesUseCase(pool, alertRepo, clock);
+    const useCase = new ScanDeadlinesUseCase(
+      new PostgresDeadlineCandidates(pool),
+      alertRepo,
+      clock,
+    );
     const res = await useCase.execute();
     expect(res.ok).toBe(true);
     if (res.ok) {
@@ -164,7 +173,11 @@ describe('ScanDeadlinesUseCase (Real Test Database & FixedClock)', () => {
       [profileId, oppId],
     );
 
-    const useCase = new ScanDeadlinesUseCase(pool, alertRepo, clock);
+    const useCase = new ScanDeadlinesUseCase(
+      new PostgresDeadlineCandidates(pool),
+      alertRepo,
+      clock,
+    );
     const res = await useCase.execute();
     expect(res.ok).toBe(true);
     if (res.ok) {
@@ -179,7 +192,11 @@ describe('ScanDeadlinesUseCase (Real Test Database & FixedClock)', () => {
     await client.query("SELECT pg_advisory_lock(hashtext('scan-deadlines'))");
 
     try {
-      const useCase = new ScanDeadlinesUseCase(pool, alertRepo, clock);
+      const useCase = new ScanDeadlinesUseCase(
+        new PostgresDeadlineCandidates(pool),
+        alertRepo,
+        clock,
+      );
       const res = await useCase.execute();
 
       expect(res.ok).toBe(true);
@@ -228,7 +245,7 @@ describe('ScanDeadlinesUseCase (Real Test Database & FixedClock)', () => {
     }
 
     const useCase = new ScanDeadlinesUseCase(
-      pool,
+      new PostgresDeadlineCandidates(pool),
       alertRepo,
       clock,
       undefined,
