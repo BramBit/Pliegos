@@ -37,7 +37,6 @@ import {
 import { SyncOpportunitiesUseCase } from './application/use-cases/sync-opportunities.use-case';
 import { SearchOpportunitiesUseCase } from './application/use-cases/search-opportunities.use-case';
 import { GetOpportunityByIdUseCase } from './application/use-cases/get-opportunity-by-id.use-case';
-import { AnalyzeOpportunityJob } from './infrastructure/jobs/analyze-opportunity.job';
 import { OpportunityController } from './infrastructure/controllers/opportunity.controller';
 import { ListOpportunityDocumentsUseCase } from './application/use-cases/list-opportunity-documents.use-case';
 import {
@@ -181,7 +180,6 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
           appToken: env.SECOP_APP_TOKEN,
         }),
     },
-    ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),
     {
       provide: SyncOpportunitiesUseCase,
       useFactory: (
@@ -225,7 +223,6 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
   exports: [
     OpportunityPersistenceModule,
     OpportunityAnalysisQueueModule,
-    ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),
     SyncOpportunitiesUseCase,
     SearchOpportunitiesUseCase,
     GetOpportunityByIdUseCase,
