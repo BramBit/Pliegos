@@ -4,26 +4,26 @@ Decisión de [BE-04](https://app.notion.com/p/416bbec2b39081929f21d87129fa16b6) 
 
 ## Fuentes y asociaciones
 
-| Fuente | Identificador y uso |
-| --- | --- |
-| [Procesos de contratación](https://www.datos.gov.co/api/views/p6dx-8zbt.json) | `p6dx-8zbt`. `id_del_proceso` identifica el proceso o fase (`CO1.REQ.*`). `referencia_del_proceso` es la referencia de la entidad. `id_del_portafolio` (`CO1.BDOS.*`) agrupa el expediente. `urlproceso` enlaza al aviso público (`CO1.NTC.*`). |
-| [Contratos electrónicos](https://www.datos.gov.co/api/views/jbjy-vk9h.json) | `jbjy-vk9h`. `id_contrato` (`CO1.PCCNTR.*`) y `proceso_de_compra` sirven para contrastar contratos del portafolio. |
+| Fuente                                                                                      | Identificador y uso                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Procesos de contratación](https://www.datos.gov.co/api/views/p6dx-8zbt.json)               | `p6dx-8zbt`. `id_del_proceso` identifica el proceso o fase (`CO1.REQ.*`). `referencia_del_proceso` es la referencia de la entidad. `id_del_portafolio` (`CO1.BDOS.*`) agrupa el expediente. `urlproceso` enlaza al aviso público (`CO1.NTC.*`).                                                                                                                                                                                                                                                                                       |
+| [Contratos electrónicos](https://www.datos.gov.co/api/views/jbjy-vk9h.json)                 | `jbjy-vk9h`. `id_contrato` (`CO1.PCCNTR.*`) y `proceso_de_compra` sirven para contrastar contratos del portafolio.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | [Archivos SECOP II](https://www.colombiacompra.gov.co/archivos/app-datos-abiertos/secop-ii) | [Hasta 2021](https://www.datos.gov.co/api/views/f8va-cf4m.json), [2022](https://www.datos.gov.co/api/views/kgcd-kt7i.json), [2023](https://www.datos.gov.co/api/views/3skv-9na7.json), [2024](https://www.datos.gov.co/api/views/nbae-kzan.json), [2025](https://www.datos.gov.co/api/views/h4m3-b4e2.json), [2026](https://www.datos.gov.co/api/views/dmgg-8hin.json). Campos principales `proceso`, `id_documento`, `n_mero_de_contrato`, `nit_entidad`, `nombre_archivo`, `descripci_n`, `fecha_carga` y `url_descarga_documento`. |
 
 El cruce exacto `p6dx-8zbt.id_del_portafolio = archivos.proceso` devolvió 768 filas de asociación en 10/10 portafolios, con concordancia de entidad y NIT. Los cruces por `id_del_proceso` y `referencia_del_proceso` devolvieron 0/10. Una fase, contrato o nombre de archivo puede tener un significado distinto al del expediente. Las filas de Gachancipá incluían una referencia contractual cuya consulta independiente devolvió cero filas. En Sogamoso se observaron títulos con una referencia de otro portafolio de la misma entidad.
 
-| Proceso | Portafolio | Filas sin / con contrato en la muestra histórica |
-| --- | --- | --- |
-| CO1.REQ.10316148 | CO1.BDOS.10098919 | 21 / 91 |
-| CO1.REQ.10316694 | CO1.BDOS.10083362 | 35 / 209 |
-| CO1.REQ.10954533 | CO1.BDOS.10769957 | 21 / 12 |
-| CO1.REQ.10950606 | CO1.BDOS.10766076 | 76 / 5 |
-| CO1.REQ.8199262 | CO1.BDOS.8015841 | 61 / 75 |
-| CO1.REQ.8200928 | CO1.BDOS.7918145 | 56 / 64 |
-| CO1.REQ.10552389 | CO1.BDOS.10371352 | 8 / 0 |
-| CO1.REQ.10577414 | CO1.BDOS.10396115 | 9 / 0 |
-| CO1.REQ.11133392 | CO1.BDOS.10946848 | 15 / 0 |
-| CO1.REQ.11136565 | CO1.BDOS.10893576 | 10 / 0 |
+| Proceso          | Portafolio        | Filas sin / con contrato en la muestra histórica |
+| ---------------- | ----------------- | ------------------------------------------------ |
+| CO1.REQ.10316148 | CO1.BDOS.10098919 | 21 / 91                                          |
+| CO1.REQ.10316694 | CO1.BDOS.10083362 | 35 / 209                                         |
+| CO1.REQ.10954533 | CO1.BDOS.10769957 | 21 / 12                                          |
+| CO1.REQ.10950606 | CO1.BDOS.10766076 | 76 / 5                                           |
+| CO1.REQ.8199262  | CO1.BDOS.8015841  | 61 / 75                                          |
+| CO1.REQ.8200928  | CO1.BDOS.7918145  | 56 / 64                                          |
+| CO1.REQ.10552389 | CO1.BDOS.10371352 | 8 / 0                                            |
+| CO1.REQ.10577414 | CO1.BDOS.10396115 | 9 / 0                                            |
+| CO1.REQ.11133392 | CO1.BDOS.10946848 | 15 / 0                                           |
+| CO1.REQ.11136565 | CO1.BDOS.10893576 | 10 / 0                                           |
 
 Para reproducir la consulta, filtrar [Procesos por ID exacto](https://www.datos.gov.co/resource/p6dx-8zbt.json?id_del_proceso=CO1.REQ.10316694&%24select=id_del_proceso,id_del_portafolio,nit_entidad,urlproceso) y buscar el portafolio en las seis particiones de Archivos. Agrupar por `proceso,n_mero_de_contrato,entidad,nit_entidad` y sumar `count(*)`. Contrastar asociaciones con [Contratos por portafolio](https://www.datos.gov.co/resource/jbjy-vk9h.json?proceso_de_compra=CO1.BDOS.10083362&%24limit=5). Los conteos corresponden a una muestra histórica de conjuntos que cambian.
 
