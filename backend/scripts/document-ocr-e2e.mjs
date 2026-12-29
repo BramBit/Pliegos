@@ -41,17 +41,24 @@ function run(name, args) {
   containers.push(name);
 }
 
-async function waitFor(description, args) {
+async function waitFor(description, args, isReady = () => true) {
   const deadline = performance.now() + 20000;
   while (performance.now() < deadline) {
     try {
-      docker(args);
-      return;
+      if (isReady(docker(args))) return;
     } catch {
-      await delay(250);
+      // The process or its health check can still be starting.
     }
+    await delay(250);
   }
   throw new Error(description + ' did not become ready in 20 seconds');
+}
+
+async function waitForWorker(name) {
+  const startedAt = docker(['inspect', '-f', '{{.State.StartedAt}}', name]);
+  await waitFor('Worker', ['logs', '--since', startedAt, name], (logs) =>
+    logs.includes('Pliegos Worker running in application context'),
+  );
 }
 
 async function main() {
@@ -152,6 +159,7 @@ async function main() {
       '--fail',
       'http://127.0.0.1:3000/health/live',
     ]);
+    await waitForWorker(worker);
     console.log(
       docker([
         'exec',
@@ -182,11 +190,13 @@ async function main() {
     docker(['stop', '-t', '15', worker]);
     phase('enqueueWhileStopped');
     docker(['start', worker]);
+    await waitForWorker(worker);
     phase('verifyRestarted');
     phase('waitForClaim');
     docker(['kill', '--signal', 'KILL', worker]);
     const recoveryStart = performance.now();
     docker(['start', worker]);
+    await waitForWorker(worker);
     phase('verifyAbandonedLease');
     console.log(
       'Time after restarting worker with an abandoned claim: ' +
@@ -198,7 +208,8 @@ async function main() {
         docker(['exec', worker, 'cat', '/sys/fs/cgroup/memory.peak']),
     );
     docker(['stop', '-t', '15', worker]);
-    run(namespace + '-worker-timeout', [
+    const slowWorker = namespace + '-worker-timeout';
+    run(slowWorker, [
       ...resources,
       ...appEnv,
       '-e',
@@ -209,6 +220,7 @@ async function main() {
       'node',
       'dist/src/worker.js',
     ]);
+    await waitForWorker(slowWorker);
     phase('verifyPartialTimeout');
   } catch (error) {
     for (const name of containers.filter(
