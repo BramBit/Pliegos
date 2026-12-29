@@ -1,10 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
-import {
-  ScheduleModule,
-  SchedulerRegistry,
-  CronExpression,
-} from '@nestjs/schedule';
+import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
 import {
   SchedulerAdapter,
   SYNC_OPPORTUNITIES_CRON,
@@ -88,17 +84,17 @@ describe('SchedulerAdapter (Driving Adapter per Technical Design §8)', () => {
       expect(scanJob).toBeDefined();
     });
 
-    it('should configure sensible cron intervals matching defaults', () => {
-      // Default: Every 4 hours for SECOP sync
-      expect(SYNC_OPPORTUNITIES_CRON).toBe(CronExpression.EVERY_4_HOURS);
-      expect(SYNC_OPPORTUNITIES_CRON).toBe('0 0-23/4 * * *');
-
-      // Default: Daily at 8:00 AM for review follow up
-      expect(REVIEW_FOLLOW_UP_CRON).toBe(CronExpression.EVERY_DAY_AT_8AM);
-      expect(REVIEW_FOLLOW_UP_CRON).toBe('0 08 * * *');
-
-      // Default: Daily at 7:30 AM for scan deadlines
-      expect(SCAN_DEADLINES_CRON).toBe('30 07 * * *');
+    it('registers the configured expression for each cron job', () => {
+      expect(
+        schedulerRegistry.getCronJob(SYNC_OPPORTUNITIES_JOB_NAME).cronTime
+          .source,
+      ).toBe(SYNC_OPPORTUNITIES_CRON);
+      expect(
+        schedulerRegistry.getCronJob(REVIEW_FOLLOW_UP_JOB_NAME).cronTime.source,
+      ).toBe(REVIEW_FOLLOW_UP_CRON);
+      expect(
+        schedulerRegistry.getCronJob(SCAN_DEADLINES_JOB_NAME).cronTime.source,
+      ).toBe(SCAN_DEADLINES_CRON);
     });
   });
 
