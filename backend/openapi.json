@@ -2005,7 +2005,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Verifica la conectividad con PostgreSQL, Redis y Ollama. Falla con 503 si PostgreSQL o Redis no responden. Retorna 200 con status degraded si Ollama no responde.",
+        "description": "Verifica PostgreSQL y Redis. En desarrollo con Ollama comprueba también el proveedor local y retorna 200 con status degraded si falla. Retorna 503 si falla PostgreSQL o Redis.",
         "operationId": "HealthController_ready",
         "parameters": [],
         "responses": {

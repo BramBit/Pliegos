@@ -4,6 +4,10 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 
 async function main() {
+  if (process.env.NODE_ENV && process.env.NODE_ENV !== 'development') {
+    throw new Error('This Ollama script is available in development only');
+  }
+
   console.log('=====================================================');
   console.log('  Pliegos — Manual End-to-End Check con Ollama Local');
   console.log('=====================================================\n');

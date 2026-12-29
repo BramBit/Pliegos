@@ -72,6 +72,7 @@ import { PostgresDocumentUploadRepository } from './infrastructure/adapters/docu
 import { SandboxedPdfExtractor } from './infrastructure/adapters/document/sandboxed-pdf-extractor';
 import { ProcessOpportunityDocumentJob } from './infrastructure/jobs/process-opportunity-document.job';
 import { ENV, Env, isWorkerRole } from '../../config/env';
+import { opportunityVectorTable } from '../shared/infrastructure/ai/vector-storage';
 
 @Module({
   imports: [
@@ -193,10 +194,14 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     },
     {
       provide: SEARCH_INDEX_PORT,
-      useFactory: (pool: Pool, embedder: EmbedderPort) => {
-        return new PgVectorAdapter({ pool, embedder });
+      useFactory: (pool: Pool, embedder: EmbedderPort, env: Env) => {
+        return new PgVectorAdapter({
+          pool,
+          embedder,
+          tableName: opportunityVectorTable(env.ai),
+        });
       },
-      inject: [DATABASE_POOL, EMBEDDER_PORT],
+      inject: [DATABASE_POOL, EMBEDDER_PORT, ENV],
     },
     {
       provide: ANALYSIS_QUEUE_PORT,

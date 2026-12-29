@@ -356,6 +356,28 @@ describe('RefreshRecommendationsUseCase & GetRecommendationsUseCase (P2.6)', () 
     }
   });
 
+  it('publishes a degraded refresh without caching a vector when embeddings are unavailable', async () => {
+    await profileRepo.create(testProfile);
+    await oppRepo.save(oppHigh);
+    await searchIndex.indexOpportunity(oppHigh);
+    searchIndex.forceDegraded = true;
+
+    jest
+      .spyOn(embedder, 'embed')
+      .mockRejectedValue(new Error('provider quota'));
+    const retrieve = jest.spyOn(searchIndex, 'retrieveCandidates');
+    const cache = jest.spyOn(recRepo, 'saveProfileEmbedding');
+
+    const result = await refreshUseCase.execute({ profileId: testProfile.id });
+
+    expect(result.ok && result.value.run).toMatchObject({
+      level: 'fulltext',
+      degraded: true,
+    });
+    expect(retrieve.mock.calls[0]?.[0]).toMatchObject({ vector: [] });
+    expect(cache).not.toHaveBeenCalled();
+  });
+
   it('refreshing twice keeps the same ids and the feedback, reuses profile_embeddings (0 embed calls on 2nd run), and creates no duplicates', async () => {
     await profileRepo.create(testProfile);
     await oppRepo.save(oppHigh);

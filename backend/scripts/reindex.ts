@@ -8,7 +8,8 @@ import {
   PgVectorAdapter,
   computeIndexTextHash,
 } from '../src/modules/opportunity/infrastructure/adapters/search/pgvector.adapter';
-import { OllamaAdapter } from '../src/modules/recommendation/infrastructure/adapters/ollama/ollama.adapter';
+import { createAiAdapter } from '../src/modules/shared/infrastructure/ai/ai-provider.factory';
+import { opportunityVectorTable } from '../src/modules/shared/infrastructure/ai/vector-storage';
 import {
   BullMQRecommendationRefreshQueueAdapter,
   REFRESH_RECOMMENDATIONS_QUEUE_NAME,
@@ -52,20 +53,23 @@ async function main() {
     process.loadEnvFile(envPath);
   }
   const env = loadEnv();
+  if (env.ai.provider === 'disabled') {
+    throw new Error('This command requires an active AI provider');
+  }
   const limit = parseLimitArg(process.argv.slice(2));
 
   const pool = new Pool({ connectionString: env.DATABASE_URL });
   try {
-    const embedder = new OllamaAdapter({
-      baseUrl: env.OLLAMA_BASE_URL,
-      embedModel: env.OLLAMA_EMBED_MODEL,
-      chatModel: env.OLLAMA_CHAT_MODEL,
-      embedTimeoutMs: env.OLLAMA_EMBED_TIMEOUT_MS,
-      chatTimeoutMs: env.OLLAMA_CHAT_TIMEOUT_MS,
+    const embedder = createAiAdapter(env.ai);
+    const vectorTable = opportunityVectorTable(env.ai);
+    const pgVector = new PgVectorAdapter({
+      pool,
+      embedder,
+      tableName: vectorTable,
     });
-    const pgVector = new PgVectorAdapter({ pool, embedder });
 
-    const { rows } = await pool.query<CandidateRow>(`
+    const { rows } = await pool.query<CandidateRow>(
+      `
       SELECT
         o.id,
         o.title,
@@ -79,12 +83,14 @@ async function main() {
         e.embedding_model AS existing_model,
         e.text_hash AS existing_text_hash
       FROM opportunities o
-      LEFT JOIN opportunity_embeddings e ON e.opportunity_id = o.id
+      LEFT JOIN ${vectorTable} e ON e.opportunity_id = o.id AND e.embedding_model = $1
       WHERE o.is_competitive
         AND o.status IN ('Published', 'Amended')
         AND (o.closing_date IS NULL OR o.closing_date >= now() - interval '7 days')
       ORDER BY o.closing_date ASC NULLS LAST, o.id ASC
-    `);
+    `,
+      [embedder.model],
+    );
 
     const toReindex: Array<{
       row: CandidateRow;

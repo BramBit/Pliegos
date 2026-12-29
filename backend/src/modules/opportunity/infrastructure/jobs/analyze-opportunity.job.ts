@@ -21,7 +21,7 @@ import {
   TEXT_GENERATOR_PORT,
   TextGeneratorPort,
 } from '../../../recommendation/domain/ports/ai-provider.port';
-import { buildSafeSummaryUserMessage } from '../../../recommendation/infrastructure/adapters/ollama/ollama.adapter';
+import { buildSafeSummaryUserMessage } from '../../../recommendation/infrastructure/adapters/summary-prompt';
 import {
   SEARCH_INDEX_PORT,
   SearchIndexPort,

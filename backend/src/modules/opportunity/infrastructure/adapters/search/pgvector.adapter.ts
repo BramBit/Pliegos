@@ -26,9 +26,11 @@ import {
 } from '../../../../shared/domain/typed-id';
 import { EmbedderPort } from '../../../../recommendation/domain/ports/ai-provider.port';
 
+import { EMBEDDING_DIMENSIONS } from '../../../../shared/domain/embedding-dimensions';
+
 export { reciprocalRankFusion, buildProfileOrTsQuery };
 
-export const PGVECTOR_DIMENSIONS = 768;
+export const PGVECTOR_DIMENSIONS = EMBEDDING_DIMENSIONS;
 export const DEFAULT_SEARCH_LIMIT = 20;
 export const DEFAULT_TABLE_NAME = 'opportunity_embeddings';
 export const DEFAULT_EMBEDDING_MODEL = 'nomic-embed-text';
@@ -135,11 +137,15 @@ export class PgVectorAdapter implements SearchIndexPort {
 
     const vectorString = `[${vector.join(',')}]`;
     const model = metadata?.embeddingModel ?? this.embeddingModel;
+    const conflictKey =
+      this.tableName === 'gemini_opportunity_embeddings'
+        ? 'opportunity_id, embedding_model'
+        : 'opportunity_id';
     const query = `
       INSERT INTO ${this.tableName} (
         opportunity_id, category_code, department, contract_type, amount, embedding_model, text_hash, embedding, indexed_at
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::vector, CURRENT_TIMESTAMP)
-      ON CONFLICT (opportunity_id) DO UPDATE SET
+      ON CONFLICT (${conflictKey}) DO UPDATE SET
         category_code = EXCLUDED.category_code,
         department = EXCLUDED.department,
         contract_type = EXCLUDED.contract_type,
@@ -283,7 +289,9 @@ export class PgVectorAdapter implements SearchIndexPort {
     const branchLimit = Math.max(1, limit) * 3;
 
     const [vectorOutcome, fulltextOutcome] = await Promise.allSettled([
-      this.runVectorCandidateQuery(query.vector, filters, branchLimit),
+      query.vector.length > 0
+        ? this.runVectorCandidateQuery(query.vector, filters, branchLimit)
+        : Promise.reject(new Error('No query embedding available')),
       this.runFullTextCandidateQuery(query, filters, branchLimit),
     ]);
 

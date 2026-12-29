@@ -201,6 +201,56 @@ describe('PgVectorAdapter', () => {
     });
   });
 
+  it('stores and reads each Gemini revision only in the isolated vector table', async () => {
+    const embedder = new HashEmbedder('gemini:fixture-embed:v2:768');
+    const adapter = new PgVectorAdapter({
+      pool: mockPool,
+      embedder,
+      tableName: 'gemini_opportunity_embeddings',
+    });
+    const [vector] = await embedder.embed(['fixture']);
+    await adapter.indexVector(asOpportunityId('fixture'), vector);
+    await adapter.semanticSearch(vector);
+
+    expect(mockPool.query).toHaveBeenNthCalledWith(
+      1,
+      expect.stringMatching(
+        /INSERT INTO gemini_opportunity_embeddings[\s\S]*ON CONFLICT \(opportunity_id, embedding_model\)/,
+      ),
+      expect.arrayContaining([embedder.model]),
+    );
+    expect(mockPool.query).toHaveBeenNthCalledWith(
+      2,
+      expect.stringMatching(
+        /FROM gemini_opportunity_embeddings[\s\S]*WHERE embedding_model = \$2/,
+      ),
+      expect.arrayContaining([embedder.model]),
+    );
+  });
+
+  it('runs only the full-text branch when the embedding provider is unavailable', async () => {
+    mockPool.query.mockImplementationOnce(async () => ({
+      rows: [{ id: 'fixture', text_rank: 4 }],
+    }));
+    const adapter = new PgVectorAdapter({ pool: mockPool });
+    const result = await adapter.retrieveCandidates({
+      text: 'software',
+      vector: [],
+      mode: 'user',
+    });
+
+    expect(mockPool.query).toHaveBeenCalledTimes(1);
+    expect(mockPool.query).toHaveBeenCalledWith(
+      expect.stringContaining('websearch_to_tsquery'),
+      ['software', 60],
+    );
+    expect(result).toMatchObject({
+      level: 'fulltext',
+      degraded: true,
+      items: [{ id: 'fixture', cosine: null }],
+    });
+  });
+
   describe('semanticSearch and similarities', () => {
     it('rejects queryVector with incorrect dimensions', async () => {
       const adapter = new PgVectorAdapter({ pool: mockPool });
@@ -295,7 +345,6 @@ describe('PgVectorAdapter', () => {
   });
 
   describe('retrieveCandidates (Real Postgres Integration with HashEmbedder)', () => {
-    const TEST_DATABASE_URL = requireTestDatabaseUrl();
     let pool: Pool;
     let oppRepo: PostgresOpportunityRepository;
     let hashEmbedder: HashEmbedder;
@@ -337,7 +386,7 @@ describe('PgVectorAdapter', () => {
     });
 
     beforeAll(async () => {
-      pool = new Pool({ connectionString: TEST_DATABASE_URL });
+      pool = new Pool({ connectionString: requireTestDatabaseUrl() });
       await migrateTestDatabase(pool);
       oppRepo = new PostgresOpportunityRepository(pool);
       hashEmbedder = new HashEmbedder('nomic-embed-text');
@@ -354,6 +403,42 @@ describe('PgVectorAdapter', () => {
     beforeEach(async () => {
       await pool.query('DELETE FROM opportunity_embeddings;');
       await pool.query('DELETE FROM opportunities;');
+    });
+
+    it('retains the original vector and queries each Gemini revision independently', async () => {
+      const first = new HashEmbedder('gemini:fixture:v1:768');
+      const second = new HashEmbedder('gemini:fixture:v2:768');
+      const firstIndex = new PgVectorAdapter({
+        pool,
+        embedder: first,
+        tableName: 'gemini_opportunity_embeddings',
+      });
+      const secondIndex = new PgVectorAdapter({
+        pool,
+        embedder: second,
+        tableName: 'gemini_opportunity_embeddings',
+      });
+      const opportunity = makeOpportunity(
+        'opp-dual-model',
+        'Software',
+        'Desarrollo',
+      );
+      const [vector] = await hashEmbedder.embed(['fixture']);
+      const perpendicular = Array.from({ length: 768 }, (_, i) =>
+        Number(i === 0),
+      );
+
+      await oppRepo.save(opportunity);
+      await pgVector.indexVector(opportunity.id, vector);
+      await firstIndex.indexVector(opportunity.id, vector);
+      await secondIndex.indexVector(opportunity.id, perpendicular);
+
+      const local = await pgVector.similarities(vector, [opportunity.id]);
+      const v1 = await firstIndex.similarities(vector, [opportunity.id]);
+      const v2 = await secondIndex.similarities(vector, [opportunity.id]);
+      expect(local.get(opportunity.id)).toBeCloseTo(1);
+      expect(v1.get(opportunity.id)).toBeCloseTo(1);
+      expect(v2.get(opportunity.id)).not.toBeCloseTo(1);
     });
 
     it('retrieves keyword-only via full-text, meaning-only via vector, ranks the one found by both first, and never returns direct contracting', async () => {

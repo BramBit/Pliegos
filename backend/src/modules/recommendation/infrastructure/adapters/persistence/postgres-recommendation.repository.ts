@@ -60,7 +60,10 @@ interface RecommendationRunRow {
 export class PostgresRecommendationRepository
   implements RecommendationRepositoryPort
 {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly embeddingModel?: string,
+  ) {}
 
   async save(recommendation: Recommendation): Promise<void> {
     const query = `
@@ -596,11 +599,15 @@ export class PostgresRecommendationRepository
   async getProfileEmbedding(
     profileId: ProfileId,
   ): Promise<ProfileEmbeddingRecord | null> {
+    const isGemini = this.embeddingModel?.startsWith('gemini:') ?? false;
     const res: QueryResult<ProfileEmbeddingRow> = await this.pool.query(
-      `SELECT profile_id, text_hash, embedding_model, embedding::text AS embedding
-       FROM profile_embeddings
-       WHERE profile_id = $1;`,
-      [profileId],
+      isGemini
+        ? `SELECT profile_id, text_hash, embedding_model, embedding::text AS embedding
+           FROM gemini_profile_embeddings
+           WHERE profile_id = $1 AND embedding_model = $2;`
+        : `SELECT profile_id, text_hash, embedding_model, embedding::text AS embedding
+           FROM profile_embeddings WHERE profile_id = $1;`,
+      isGemini ? [profileId, this.embeddingModel] : [profileId],
     );
 
     if (res.rows.length === 0) return null;
@@ -616,11 +623,14 @@ export class PostgresRecommendationRepository
   }
 
   async saveProfileEmbedding(record: ProfileEmbeddingRecord): Promise<void> {
+    const isGemini = record.embeddingModel.startsWith('gemini:');
+    const table = isGemini ? 'gemini_profile_embeddings' : 'profile_embeddings';
+    const conflictKey = isGemini ? 'profile_id, embedding_model' : 'profile_id';
     const vectorString = `[${record.embedding.join(',')}]`;
     await this.pool.query(
-      `INSERT INTO profile_embeddings (profile_id, text_hash, embedding_model, embedding, updated_at)
+      `INSERT INTO ${table} (profile_id, text_hash, embedding_model, embedding, updated_at)
        VALUES ($1, $2, $3, $4::vector, NOW())
-       ON CONFLICT (profile_id) DO UPDATE SET
+       ON CONFLICT (${conflictKey}) DO UPDATE SET
          text_hash = EXCLUDED.text_hash,
          embedding_model = EXCLUDED.embedding_model,
          embedding = EXCLUDED.embedding,
