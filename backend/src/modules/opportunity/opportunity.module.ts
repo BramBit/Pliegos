@@ -115,17 +115,28 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     {
       provide: ProposeEligibilityRequirements,
       inject: [DATABASE_POOL, ENV],
-      useFactory: (pool: Pool, env: Env) =>
-        new ProposeEligibilityRequirements(
-          new PostgresEligibilityRepository(pool),
-          env.NODE_ENV === 'development' && env.ELIGIBILITY_LOCAL_OLLAMA
-            ? new OllamaEligibilityCandidateProposer(
-                env.OLLAMA_BASE_URL,
-                env.OLLAMA_CHAT_MODEL,
-                Math.min(env.OLLAMA_CHAT_TIMEOUT_MS, 30_000),
-              )
-            : new LocalEligibilityCandidateProposer(),
-        ),
+      useFactory: (pool: Pool, env: Env) => {
+        const repository = new PostgresEligibilityRepository(pool);
+        if (env.NODE_ENV !== 'development' || !env.ELIGIBILITY_LOCAL_OLLAMA) {
+          return new ProposeEligibilityRequirements(
+            repository,
+            new LocalEligibilityCandidateProposer(),
+          );
+        }
+        if (!env.ELIGIBILITY_OLLAMA_CHAT_MODEL) {
+          throw new Error(
+            'ELIGIBILITY_OLLAMA_CHAT_MODEL is required for local assisted identification',
+          );
+        }
+        return new ProposeEligibilityRequirements(
+          repository,
+          new OllamaEligibilityCandidateProposer(
+            env.ELIGIBILITY_OLLAMA_BASE_URL,
+            env.ELIGIBILITY_OLLAMA_CHAT_MODEL,
+            env.ELIGIBILITY_OLLAMA_TIMEOUT_MS,
+          ),
+        );
+      },
     },
     {
       provide: ReviewEligibilityEvidence,

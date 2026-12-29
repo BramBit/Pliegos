@@ -45,10 +45,6 @@ const envSchema = z.object({
   REDIS_PORT: port,
 
   OLLAMA_BASE_URL: httpUrl,
-  ELIGIBILITY_LOCAL_OLLAMA: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((value) => value === 'true'),
   OLLAMA_EMBED_MODEL: nonEmpty,
   OLLAMA_CHAT_MODEL: nonEmpty,
   OLLAMA_EMBED_TIMEOUT_MS: positiveInt.default(30000),
@@ -74,6 +70,14 @@ const envSchema = z.object({
   DOCUMENT_PDF_OCR_MAX_PAGES: positiveInt.max(100).default(20),
   DOCUMENT_PDF_MEMORY_MB: z.coerce.number().int().min(64).max(512).default(128),
   DOCUMENT_PDF_MAX_TEXT_BYTES: positiveInt.max(256 * 1024).default(128 * 1024),
+
+  ELIGIBILITY_LOCAL_OLLAMA: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  ELIGIBILITY_OLLAMA_BASE_URL: httpUrl.default('http://127.0.0.1:11434'),
+  ELIGIBILITY_OLLAMA_CHAT_MODEL: nonEmpty.optional(),
+  ELIGIBILITY_OLLAMA_TIMEOUT_MS: positiveInt.max(30_000).default(30_000),
 
   SEMANTIC_COSINE_LOW: z.coerce.number().min(-1).max(1).default(0.4),
   SEMANTIC_COSINE_HIGH: z.coerce.number().min(-1).max(1).default(0.75),

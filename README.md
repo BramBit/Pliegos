@@ -305,6 +305,8 @@ inmediato sus valores declarados con una propuesta estructurada de liquidez
 mediante `POST .../eligibility-proposals/:proposalId/preliminary-comparison`.
 La comparación devuelve el umbral y las citas que siguen vigentes en la extracción.
 La aplicabilidad del documento y sus adendas quedan pendientes de confirmación.
+Si se identifica una adenda pendiente para el mismo ámbito, las evaluaciones
+anteriores quedan obsoletas y las nuevas reflejan la incertidumbre.
 
 `self_declared` identifica valores aportados por el propietario.
 `document_supported` identifica valores contrastados con evidencia documental en
@@ -324,7 +326,9 @@ Una acreditación refleja esa revisión documental dentro de Pliegos.
 
 El backend identifica cláusulas localmente por defecto. El modo opcional
 `ELIGIBILITY_LOCAL_OLLAMA=true` se restringe al entorno de desarrollo, a una
-dirección HTTP literal de loopback y al modelo de chat configurado. Solo debe
+dirección HTTP literal de loopback (`ELIGIBILITY_OLLAMA_BASE_URL`) y al
+modelo local indicado en `ELIGIBILITY_OLLAMA_CHAT_MODEL`. Los proveedores
+generales de embeddings y generación se configuran por separado. Solo debe
 activarse para tratamiento local autorizado con salida de red bloqueada y
 `OLLAMA_NO_CLOUD=1` en el servicio Ollama. Las respuestas del modelo generan
 propuestas con citas comprobables para la comparación preliminar y el flujo opcional de acreditación.
