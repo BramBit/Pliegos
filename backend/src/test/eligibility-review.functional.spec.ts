@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
@@ -67,7 +68,7 @@ const ruleText = [
 // Fixture adaptada a un mismo expediente sintético para probar su sustitución.
 const adendaText = [
   'Adenda 001',
-  'La entidad requiere modificar el pliego definitivo de condiciones.',
+  'Se ajusta la regla financiera.',
   'RUP de personas jurídicas nacionales con corte a 31 de diciembre de 2025.',
   `Índice de liquidez: ${senaLiquidityExcerpt.pages[0].text.split('\n').at(-1)}.`,
 ].join('\n');
@@ -143,14 +144,20 @@ describe('Eligibility approval workflow (HTTP and PostgreSQL)', () => {
     await db?.end();
   });
 
-  async function createScope(owner: Actor = 'owner'): Promise<Scope> {
-    const opportunityId = `CO1.REQ.BE08-${randomUUID()}`;
+  async function createScope(
+    owner: Actor = 'owner',
+    existingOpportunityId?: string,
+  ): Promise<Scope> {
+    const opportunityId =
+      existingOpportunityId ?? `CO1.REQ.BE08-${randomUUID()}`;
     const profileId = randomUUID();
-    await seedOpportunity(db, opportunityId);
-    await db.query(
-      "UPDATE opportunities SET source_name = 'SECOP' WHERE id = $1",
-      [opportunityId],
-    );
+    if (!existingOpportunityId) {
+      await seedOpportunity(db, opportunityId);
+      await db.query(
+        "UPDATE opportunities SET source_name = 'SECOP' WHERE id = $1",
+        [opportunityId],
+      );
+    }
     await seedProfile(db, profileId, actors[owner]);
     return {
       opportunityId,
@@ -464,6 +471,284 @@ describe('Eligibility approval workflow (HTTP and PostgreSQL)', () => {
       [scope.profileId],
     );
     expect(facts.rows).toEqual([]);
+  });
+
+  it('serializes an approval behind a concurrent grant revocation', async () => {
+    const scope = await createScope();
+    await grant(scope, 'fact_review');
+    const submission = (
+      await submit(scope, await upload(scope, rupText)).expect(200)
+    ).body;
+    const revocation = await db.connect();
+    let approval: Promise<request.Response> | undefined;
+    try {
+      await revocation.query('BEGIN');
+      const {
+        rows: [revoker],
+      } = await revocation.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      await revocation.query(
+        `UPDATE eligibility_reviewer_grants SET revoked_at = now()
+         WHERE profile_id = $1 AND reviewer_id = $2 AND operation = 'fact_review'`,
+        [scope.profileId, actors.reviewer],
+      );
+      approval = reviewFact(scope, submission.id).then((response) => response);
+      const deadline = Date.now() + 3000;
+      let blocked = false;
+      while (!blocked && Date.now() < deadline) {
+        const {
+          rows: [state],
+        } = await db.query<{ blocked: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+             WHERE $1::integer = ANY(pg_blocking_pids(pid))
+               AND query LIKE '%FROM eligibility_reviewer_grants%'
+               AND query LIKE '%FOR SHARE%') AS blocked`,
+          [revoker.pid],
+        );
+        blocked = state.blocked;
+        if (!blocked) await delay(20);
+      }
+      expect(blocked).toBe(true);
+      await revocation.query('COMMIT');
+      expect((await approval).status).toBe(404);
+    } finally {
+      await revocation.query('ROLLBACK');
+      revocation.release();
+      await approval;
+    }
+    const saved = (await get(scope, 'eligibility-review').expect(200)).body;
+    expect(saved.accreditations[0]).toMatchObject({
+      id: submission.id,
+      status: 'pending',
+      factId: null,
+      decisions: [],
+    });
+    expect(
+      (
+        await db.query(
+          'SELECT fact_id FROM eligibility_facts WHERE profile_id = $1',
+          [scope.profileId],
+        )
+      ).rowCount,
+    ).toBe(0);
+  }, 10000);
+
+  it('shares pending amendments across an owner’s profiles without crossing owner or opportunity boundaries', async () => {
+    const original = await createScope();
+    const second = await createScope('owner', original.opportunityId);
+    const otherOwner = await createScope('admin', original.opportunityId);
+    const otherOpportunity = await createScope();
+    await grant(original, 'rule_review');
+    await grant(second, 'rule_review');
+    await grant(otherOpportunity, 'rule_review');
+
+    const publish = async (scope: Scope, actor: Actor = 'owner') => {
+      const file = await upload(scope, ruleText, actor);
+      const [proposal] = (
+        await post(
+          scope,
+          'eligibility-proposals',
+          { fileId: file },
+          actor,
+        ).expect(200)
+      ).body;
+      if (actor === 'admin') {
+        await db.query(
+          `INSERT INTO eligibility_reviewer_grants
+           (owner_id, profile_id, opportunity_id, reviewer_id, operation)
+           VALUES ($1,$2,$3,$4,'rule_review')`,
+          [actors.admin, scope.profileId, scope.opportunityId, actors.reviewer],
+        );
+      }
+      return (await reviewRule(scope, proposal.proposalId).expect(200)).body;
+    };
+    const mainRule = await publish(original);
+    const isolatedOwnerRule = await publish(otherOwner, 'admin');
+    const isolatedOpportunityRule = await publish(otherOpportunity);
+
+    const originalEvaluation = (
+      await evaluate(original, mainRule.requirementId).expect(200)
+    ).body;
+    const secondEvaluation = (
+      await evaluate(second, mainRule.requirementId).expect(200)
+    ).body;
+    const otherOpportunityEvaluation = (
+      await evaluate(
+        otherOpportunity,
+        isolatedOpportunityRule.requirementId,
+      ).expect(200)
+    ).body;
+    const ownerEvaluation = (
+      await post(
+        otherOwner,
+        'eligibility-evaluations',
+        {
+          requirementId: isolatedOwnerRule.requirementId,
+          applicantKind,
+          referenceDate,
+        },
+        'admin',
+      ).expect(200)
+    ).body;
+
+    const [amendment] = (
+      await propose(second, await upload(second, adendaText)).expect(200)
+    ).body;
+    for (const [scope, evaluation] of [
+      [original, originalEvaluation],
+      [second, secondEvaluation],
+    ] as const) {
+      expect(
+        (
+          await get(
+            scope,
+            `eligibility-evaluations/${evaluation.evaluationId}`,
+          ).expect(200)
+        ).body,
+      ).toMatchObject({ status: 'stale', assessment: null });
+    }
+    expect(
+      (
+        await get(
+          otherOpportunity,
+          `eligibility-evaluations/${otherOpportunityEvaluation.evaluationId}`,
+        ).expect(200)
+      ).body.status,
+    ).toBe('current');
+    expect(
+      (
+        await get(
+          otherOwner,
+          `eligibility-evaluations/${ownerEvaluation.evaluationId}`,
+          'admin',
+        ).expect(200)
+      ).body.status,
+    ).toBe('current');
+
+    // Simulate the v1 result that dropped the amendment tag while keeping
+    // normal threshold/period citations and the original document.
+    const {
+      rows: [anchored],
+    } = await db.query<{ candidate: Record<string, unknown> }>(
+      'SELECT candidate FROM eligibility_requirement_proposals WHERE proposal_id = $1',
+      [amendment.proposalId],
+    );
+    await db.query(
+      `UPDATE eligibility_requirement_proposals
+       SET candidate = jsonb_set(candidate, '{proposerVersion}', '"local-financial-clauses-v1"') ||
+         jsonb_build_object('evidence', (SELECT jsonb_agg(ref) FROM jsonb_array_elements(candidate -> 'evidence') ref
+                                      WHERE ref ->> 'purpose' <> 'supersession'))
+       WHERE proposal_id = $1`,
+      [amendment.proposalId],
+    );
+    expect(
+      (
+        await get(
+          original,
+          `eligibility-evaluations/${originalEvaluation.evaluationId}`,
+        ).expect(200)
+      ).body,
+    ).toMatchObject({ status: 'stale', assessment: null });
+    await reviewRule(second, amendment.proposalId).expect(422);
+    await db.query(
+      'UPDATE eligibility_requirement_proposals SET candidate = $2 WHERE proposal_id = $1',
+      [amendment.proposalId, anchored.candidate],
+    );
+
+    await reviewRule(second, amendment.proposalId, {
+      ...ruleDecision,
+      replacesProposalId: isolatedOwnerRule.id,
+    }).expect(404);
+    await reviewRule(second, amendment.proposalId, {
+      ...ruleDecision,
+      replacesProposalId: isolatedOpportunityRule.id,
+    }).expect(404);
+    await reviewRule(second, amendment.proposalId).expect(422);
+    const updated = (
+      await reviewRule(second, amendment.proposalId, {
+        ...ruleDecision,
+        replacesProposalId: mainRule.id,
+      }).expect(200)
+    ).body;
+    expect(updated).toMatchObject({ requirementId: mainRule.requirementId });
+    expect(
+      (await evaluate(original, mainRule.requirementId).expect(200)).body
+        .assessment.ruleRevision,
+    ).toBe(updated.revision);
+  });
+
+  it('reuses only an intact approved quote including an original persisted anchor from legacy submissions', async () => {
+    const scope = await createScope();
+    await grant(scope, 'rule_review', 'fact_review');
+    const [proposal] = (
+      await propose(scope, await upload(scope, ruleText)).expect(200)
+    ).body;
+    const { requirementId } = (
+      await reviewRule(scope, proposal.proposalId).expect(200)
+    ).body;
+    const fileId = await upload(scope, rupText);
+    const submission = (await submit(scope, fileId).expect(200)).body;
+    const { factId } = (await reviewFact(scope, submission.id).expect(200))
+      .body;
+    const { rows } = await db.query(
+      "SELECT fact #> '{source,anchor}' AS anchor FROM eligibility_facts WHERE fact_id = $1",
+      [factId],
+    );
+    expect(rows[0].anchor).toEqual({
+      start: 0,
+      end: rupText.length,
+      quoteSha256: createHash('sha256').update(rupText).digest('hex'),
+      extractorVersion: 'fixture:pdf-v1',
+    });
+
+    const earlier = (await evaluate(scope, requirementId).expect(200)).body;
+    expect(earlier.assessment).toMatchObject({
+      outcome: 'cumple',
+      factEvidenceLevel: 'document_supported',
+    });
+    expect(earlier.assessment.factEvidenceUsed[0]).not.toHaveProperty('anchor');
+    // A pre-fix fact can use its original stored submission evidence.
+    await db.query(
+      "UPDATE eligibility_facts SET fact = fact #- '{source,anchor}' WHERE fact_id = $1",
+      [factId],
+    );
+    expect((await evaluate(scope, requirementId).expect(200)).body).toEqual(
+      earlier,
+    );
+
+    // Preserve the original bytes and exact text; change only extraction provenance.
+    await db.query(
+      'UPDATE opportunity_document_uploads SET extractor_version = $1 WHERE file_id = $2',
+      ['fixture:pdf-v2', fileId],
+    );
+    expect(
+      (
+        await get(
+          scope,
+          `eligibility-evaluations/${earlier.evaluationId}`,
+        ).expect(200)
+      ).body.status,
+    ).toBe('stale');
+    expect(
+      (await evaluate(scope, requirementId).expect(200)).body.assessment,
+    ).toMatchObject({
+      outcome: 'sin acreditar',
+      factEvidenceLevel: null,
+      factEvidenceUsed: [],
+    });
+
+    await db.query(
+      "UPDATE opportunity_document_uploads SET extractor_version = $1, pages = jsonb_set(pages, '{0,text}', to_jsonb($2::text)) WHERE file_id = $3",
+      ['fixture:pdf-v1', 'Anexo: ' + rupText, fileId],
+    );
+    expect(
+      (await evaluate(scope, requirementId).expect(200)).body.assessment,
+    ).toMatchObject({
+      outcome: 'sin acreditar',
+      factEvidenceLevel: null,
+      factEvidenceUsed: [],
+    });
   });
 
   it('links an adenda to the preceding approved version and reevaluates with its new threshold', async () => {

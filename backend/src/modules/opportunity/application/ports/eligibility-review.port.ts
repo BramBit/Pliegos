@@ -1,6 +1,10 @@
 import type { EligibilityProposalCandidate } from './eligibility-candidate-proposer.port';
 import type { OpportunityId, ProfileId } from '../../../shared/domain/typed-id';
-import type { RequirementCandidate } from '../../domain/value-objects/liquidity-assessment';
+import type {
+  FactEvidenceAnchor,
+  FactEvidenceRef,
+  RequirementCandidate,
+} from '../../domain/value-objects/liquidity-assessment';
 import type {
   EligibilityDocument,
   LiquidityDeclaration,
@@ -118,12 +122,7 @@ export type ApprovedRulePayload = Omit<
 };
 
 export interface ReviewedFactPayload extends LiquidityDeclaration {
-  readonly source: {
-    readonly fileId: string;
-    readonly sha256: string;
-    readonly page: number;
-    readonly quote: string;
-  };
+  readonly source: FactEvidenceRef & { readonly anchor: FactEvidenceAnchor };
   readonly validOn: string;
   readonly validThrough: string | null;
   readonly rupFinal: true;
@@ -144,9 +143,7 @@ export interface EligibilityReviewSession {
     evidence: AccreditationSource,
     key: string,
   ): Promise<AccreditationSubmission>;
-  activeReplacement(
-    proposal: EligibilityProposal,
-  ): Promise<ReviewRevision | null>;
+  activeReplacement(proposalId: string): Promise<ReviewResult<ReviewRevision>>;
   publishRule(
     revision: ReviewRevision,
     rule: ApprovedRulePayload,

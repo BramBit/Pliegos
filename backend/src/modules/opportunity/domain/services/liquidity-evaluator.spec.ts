@@ -104,7 +104,18 @@ function verifiedFact(
       value: { reportedRatio, currentLiabilitiesCop },
       accreditation: {
         state: 'verified',
-        source: { fileId, sha256, page: 1, quote: text },
+        source: {
+          fileId,
+          sha256,
+          page: 1,
+          quote: text,
+          anchor: {
+            start: 0,
+            end: text.length,
+            quoteSha256: digest(text),
+            extractorVersion: EXTRACTOR_VERSION,
+          },
+        },
         verifiedBy: 'synthetic-reviewer',
         verifiedAt: validOn,
         validOn,
@@ -279,12 +290,107 @@ describe('evaluateLiquidity', () => {
     });
   });
 
+  it('does not reuse a stored affirmative rule when another extracted page contradicts it', () => {
+    const { input } = superfinanciera([
+      verifiedFact(null, { currentLiabilitiesCop: '0' }),
+    ]);
+    const originalPage = input.pages[1];
+    expect(
+      evaluateLiquidity({
+        ...input,
+        pages: [
+          ...input.pages,
+          {
+            ...originalPage,
+            page: 47,
+            text: 'Si el pasivo corriente es cero, el proponente no cumple.',
+          },
+        ],
+      }),
+    ).toMatchObject({
+      outcome: 'no evaluable',
+      reasons: ['ZERO_LIABILITY_RULE_UNRESOLVED'],
+    });
+  });
+
   it('abstains on zero liabilities without a resolved exception', () => {
     const { input } = sena(verifiedFact(null, { currentLiabilitiesCop: '0' }));
     expect(evaluateLiquidity(input)).toMatchObject({
       outcome: 'no evaluable',
       reasons: ['ZERO_LIABILITY_RULE_UNRESOLVED'],
     });
+  });
+
+  it.each([
+    [
+      'a shifted excerpt',
+      (page: EvidencePage) => ({ ...page, text: 'Anexo: ' + page.text }),
+    ],
+    [
+      'changed text at the same offset',
+      (page: EvidencePage) => ({ ...page, text: '0' + page.text.slice(1) }),
+    ],
+    [
+      'a different extractor',
+      (page: EvidencePage) => ({ ...page, extractorVersion: 'v2' }),
+    ],
+    [
+      'a different extraction method',
+      (page: EvidencePage) => ({
+        ...page,
+        extractionMethod: 'ocr' as const,
+        visuallyConfirmed: true,
+      }),
+    ],
+  ])('does not reuse an approved fact after %s', (_label, changed) => {
+    const evidence = verifiedFact('1.25');
+    const { input } = superfinanciera([evidence]);
+    expect(evaluateLiquidity(input)).toMatchObject({
+      outcome: 'cumple',
+      factEvidenceLevel: 'document_supported',
+    });
+    expect(
+      evaluateLiquidity({
+        ...input,
+        pages: input.pages.map((page) =>
+          page.fileId === evidence.page.fileId ? changed(page) : page,
+        ),
+      }),
+    ).toMatchObject({
+      outcome: 'sin acreditar',
+      factEvidenceLevel: null,
+      factEvidenceUsed: [],
+    });
+  });
+
+  it('does not support facts with a mismatched quote hash or without an actual recorded anchor', () => {
+    const evidence = verifiedFact('1.25');
+    const { input } = superfinanciera([evidence]);
+    const { accreditation } = evidence.fact;
+    if (accreditation.state !== 'verified')
+      throw new Error('Fixture has no accreditation');
+    const { source } = accreditation;
+    const { anchor } = source;
+    if (!anchor) throw new Error('Fixture has no anchor');
+    for (const revised of [
+      undefined,
+      { ...anchor, quoteSha256: 'a'.repeat(64) },
+    ]) {
+      expect(
+        evaluateLiquidity({
+          ...input,
+          facts: [
+            {
+              ...evidence.fact,
+              accreditation: {
+                ...accreditation,
+                source: { ...source, anchor: revised },
+              },
+            },
+          ],
+        }),
+      ).toMatchObject({ outcome: 'sin acreditar', factEvidenceLevel: null });
+    }
   });
 
   it('keeps self-declarations unaccredited', () => {

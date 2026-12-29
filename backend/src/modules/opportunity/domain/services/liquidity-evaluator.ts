@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { confirmedZeroLiabilityBehavior } from './zero-liability-clause';
 import type {
   AccreditedFact,
   AssessmentOutcome,
@@ -12,7 +14,7 @@ import type {
   RequirementCandidate,
 } from '../value-objects/liquidity-assessment';
 
-export const LIQUIDITY_EVALUATOR_VERSION = 'liquidity-v2';
+export const LIQUIDITY_EVALUATOR_VERSION = 'liquidity-v3';
 
 export function compareDeclaredLiquidity(
   rule: RequirementCandidate['rule'],
@@ -309,6 +311,20 @@ function hasRupEvidence(
     return false;
   }
 
+  const { anchor } = source;
+  if (
+    !anchor ||
+    !anchor.extractorVersion ||
+    !Number.isSafeInteger(anchor.start) ||
+    !Number.isSafeInteger(anchor.end) ||
+    anchor.start < 0 ||
+    anchor.end - anchor.start !== source.quote.length ||
+    !isHash(anchor.quoteSha256) ||
+    createHash('sha256').update(source.quote).digest('hex') !==
+      anchor.quoteSha256
+  )
+    return false;
+
   const page = findPage(pages, source.fileId, source.page);
   return (
     page !== undefined &&
@@ -318,8 +334,10 @@ function hasRupEvidence(
     Number.isSafeInteger(page.pageCount) &&
     page.page >= 1 &&
     page.page <= page.pageCount &&
-    (page.extractionMethod === 'digital' || page.visuallyConfirmed) &&
-    page.text.includes(source.quote)
+    page.extractionMethod === 'digital' &&
+    page.extractorVersion === anchor.extractorVersion &&
+    anchor.end <= page.text.length &&
+    page.text.slice(anchor.start, anchor.end) === source.quote
   );
 }
 
@@ -387,6 +405,7 @@ function hasConflict(facts: readonly VerifiedFact[]): boolean {
 function decideLiquidity(
   fact: VerifiedFact,
   candidate: RequirementCandidate,
+  evidencePages: readonly EvidencePage[],
 ): Decision {
   const { currentLiabilitiesCop, reportedRatio } = fact.value;
   if (
@@ -400,7 +419,15 @@ function decideLiquidity(
     );
   }
   if (compareDecimal(currentLiabilitiesCop, '0') === 0) {
-    if (candidate.rule.zeroCurrentLiabilities === 'explicitly_complies') {
+    if (
+      candidate.rule.zeroCurrentLiabilities === 'explicitly_complies' &&
+      confirmedZeroLiabilityBehavior(
+        candidate.evidence,
+        evidencePages.filter((page) =>
+          candidate.evidence.some((ref) => ref.fileId === page.fileId),
+        ),
+      ) === 'explicitly_complies'
+    ) {
       return {
         outcome: 'cumple',
         reason: 'ZERO_LIABILITY_EXCEPTION',
@@ -561,7 +588,13 @@ export function evaluateLiquidity(
       evidenceUsed,
       factIds: [...new Set(facts.map(({ id }) => id))].sort(byText),
       factEvidenceUsed: facts
-        .map(({ accreditation }) => accreditation.source)
+        .map(
+          ({
+            accreditation: {
+              source: { fileId, sha256, page, quote },
+            },
+          }) => ({ fileId, sha256, page, quote }),
+        )
         .filter(
           (source, index, sources) =>
             sources.findIndex(
@@ -686,5 +719,5 @@ export function evaluateLiquidity(
         b.value.currentLiabilitiesCop ?? '',
       ),
   );
-  return assessment(decideLiquidity(fact, candidate));
+  return assessment(decideLiquidity(fact, candidate, input.pages));
 }

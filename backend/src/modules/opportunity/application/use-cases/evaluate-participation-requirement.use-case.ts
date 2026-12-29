@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { confirmedZeroLiabilityBehavior } from '../../domain/services/zero-liability-clause';
 import {
   compareDeclaredLiquidity,
   evaluateLiquidity,
@@ -88,11 +89,21 @@ export class EvaluateParticipationRequirement {
         candidate.indicator === 'liquidity' &&
         candidate.applicantKind === 'individual_colombian_company' &&
         citations.length === candidate.evidence.length;
+      const rule = candidate.rule && {
+        ...candidate.rule,
+        zeroCurrentLiabilities:
+          candidate.rule.zeroCurrentLiabilities === 'explicitly_complies'
+            ? confirmedZeroLiabilityBehavior(
+                citations,
+                documents.flatMap(({ pages }) => pages),
+              )
+            : candidate.rule.zeroCurrentLiabilities,
+      };
       return {
         proposalId,
         comparison:
-          comparable && candidate.rule
-            ? compareDeclaredLiquidity(candidate.rule, declaration)
+          comparable && rule
+            ? compareDeclaredLiquidity(rule, declaration)
             : null,
         citations,
       };
@@ -179,6 +190,16 @@ export class EvaluateParticipationRequirement {
     const facts = [...(await session.loadVerifiedFacts())];
     if (declaration) facts.push(declaration);
     const sources = rules.flatMap(({ candidate }) => candidate.evidence);
+    // Include the full extracted text of documents used to claim a zero-liability
+    // exception so the evaluator can detect contradictory clauses on other pages.
+    const zeroExceptionFiles = new Set(
+      rules.flatMap(({ candidate }) =>
+        candidate.applicability === 'applicable' &&
+        candidate.rule.zeroCurrentLiabilities === 'explicitly_complies'
+          ? candidate.evidence.map(({ fileId }) => fileId)
+          : [],
+      ),
+    );
     const refs = [
       ...sources,
       ...facts.flatMap(({ accreditation }) =>
@@ -206,6 +227,7 @@ export class EvaluateParticipationRequirement {
         );
       for (const page of document.pages) {
         if (
+          !zeroExceptionFiles.has(document.fileId) &&
           !refs.some(
             (ref) =>
               ref.fileId === document.fileId && ref.page === page.pageNumber,

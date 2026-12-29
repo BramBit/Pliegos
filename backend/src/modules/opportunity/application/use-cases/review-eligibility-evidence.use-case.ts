@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { findLiquidityAmendmentSignal } from '../../domain/services/liquidity-amendment-signal';
+import { confirmedZeroLiabilityBehavior } from '../../domain/services/zero-liability-clause';
 import type {
   AccreditationEvidence,
   AccreditationReviewDecision,
@@ -86,6 +88,7 @@ function resolveAccreditation(
   if (
     !document ||
     document.sha256 !== source.sha256 ||
+    source.extractorVersion === null ||
     document.extractorVersion !== source.extractorVersion
   )
     return null;
@@ -170,7 +173,11 @@ export class ReviewEligibilityEvidence {
       const [document] = await session.loadDocuments([evidence.fileId]);
       if (!document) return rejected('not_found');
       const page = resolvePage(document, evidence);
-      if (!page || page.needsVisualConfirmation)
+      if (
+        !page ||
+        page.needsVisualConfirmation ||
+        document.extractorVersion === null
+      )
         return rejected('invalid_evidence');
       const source = {
         ...evidence,
@@ -261,6 +268,19 @@ export class ReviewEligibilityEvidence {
     const documents = await session.loadDocuments([
       ...new Set(candidate.evidence.map(({ fileId }) => fileId)),
     ]);
+    // A previously persisted proposal can lack the amendment citation. Ask
+    // for a fresh identification so the reviewer sees and confirms the anchor.
+    if (
+      !purposes.has('supersession') &&
+      documents.some(({ pages }) =>
+        pages.some(
+          (page) =>
+            page.status === 'extracted' &&
+            findLiquidityAmendmentSignal(page.text) !== null,
+        ),
+      )
+    )
+      return rejected('invalid_evidence');
     const visuallyConfirmedPages: { fileId: string; page: number }[] = [];
     for (const ref of candidate.evidence) {
       const page = resolveCitation(documents, ref);
@@ -275,10 +295,11 @@ export class ReviewEligibilityEvidence {
     }
     let predecessor: ReviewRevision | null = null;
     if (input.replacesProposalId !== undefined) {
-      const previous = await session.proposal(input.replacesProposalId);
-      if (!previous) return rejected('not_found');
-      predecessor = await session.activeReplacement(previous);
-      if (!predecessor) return rejected('conflict');
+      const replacement = await session.activeReplacement(
+        input.replacesProposalId,
+      );
+      if (!replacement.ok) return replacement;
+      predecessor = replacement.value;
     }
     const revision = {
       requirementId: predecessor?.requirementId ?? proposal.id,
@@ -288,7 +309,16 @@ export class ReviewEligibilityEvidence {
       originalClause: threshold.quote,
       indicator: 'liquidity',
       applicantKind: input.applicantKind,
-      rule: candidate.rule,
+      rule: {
+        ...candidate.rule,
+        zeroCurrentLiabilities:
+          candidate.rule.zeroCurrentLiabilities === 'explicitly_complies'
+            ? confirmedZeroLiabilityBehavior(
+                candidate.evidence,
+                documents.flatMap(({ pages }) => pages),
+              )
+            : candidate.rule.zeroCurrentLiabilities,
+      },
       applicability: 'applicable',
       supersedesRevision: predecessor?.revision ?? null,
       evidence: candidate.evidence.map((ref) => ({
@@ -347,10 +377,10 @@ export class ReviewEligibilityEvidence {
             submission.declaration.periodEnd > input.validOn
           )
             return rejected('invalid_evidence');
-          const { fileId, sha256, page } = submission.evidence;
+          const { fileId, sha256, page, ...anchor } = submission.evidence;
           factId = await session.approveFact({
             ...submission.declaration,
-            source: { fileId, sha256, page, quote },
+            source: { fileId, sha256, page, quote, anchor },
             validOn: input.validOn,
             validThrough: input.validThrough,
             rupFinal: input.rupFinal,

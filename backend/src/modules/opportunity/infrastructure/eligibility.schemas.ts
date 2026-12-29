@@ -42,7 +42,17 @@ const factEvidence = z.strictObject({
 export const verifiedLiquiditySchema = z.strictObject({
   ...liquidityDeclarationSchema.shape,
   subjectId: label,
-  source: factEvidence,
+  source: factEvidence.extend({
+    anchor: z
+      .strictObject({
+        start: z.number().int().min(0).max(1048576),
+        end: z.number().int().min(1).max(1048576),
+        quoteSha256: sha256,
+        extractorVersion: label.nullable(),
+      })
+      .refine(({ start, end }) => end > start && end - start <= 2048)
+      .optional(),
+  }),
   verifiedBy: label,
   verifiedAt: date,
   validOn: date,
@@ -85,10 +95,19 @@ export const reviewedRuleSchema = z.strictObject({
   }),
   applicability: z.enum(['applicable', 'superseded', 'unresolved']),
   supersedesRevision: z.string().min(1).max(100).nullable(),
-  evidence: z.array(evidence).max(8),
+  // The proposer may return eight citations. One independently detected
+  // supersession can supplement them without replacing any citation.
+  evidence: z
+    .array(evidence)
+    .max(9)
+    .refine(
+      (refs) =>
+        refs.length <= 8 ||
+        refs.filter(({ purpose }) => purpose === 'supersession').length === 1,
+    ),
   visuallyConfirmedPages: z
     .array(z.strictObject({ fileId, page: pageNumber }))
-    .max(8),
+    .max(9),
 });
 
 export const eligibilityDocumentSchema = z.object({

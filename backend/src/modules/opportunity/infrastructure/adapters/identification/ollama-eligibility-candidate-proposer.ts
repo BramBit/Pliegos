@@ -89,7 +89,7 @@ export class OllamaEligibilityCandidateProposer
       throw new Error('Eligibility Ollama requires a local model');
     }
     this.endpoint = new URL('/api/generate', url);
-    this.version = `ollama-citations-v1:${model}`;
+    this.version = `ollama-citations-v2:${model}`;
   }
 
   async propose(pages: readonly CandidatePage[]) {

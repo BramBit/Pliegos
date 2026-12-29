@@ -28,6 +28,8 @@ import {
   liquidityDeclarationSchema,
 } from '../../eligibility.schemas';
 
+import { lockEligibilityScope } from './eligibility-scope-lock';
+
 interface ProposalRow {
   proposal_id: string;
   candidate: unknown;
@@ -139,6 +141,7 @@ export class PostgresEligibilityReviewRepository
     if (isOwner && access !== 'owner' && access !== 'read') {
       return { ok: false, error: 'forbidden' };
     }
+    await lockEligibilityScope(client, ownerId, scope.opportunityId);
     const operations = isOwner
       ? ELIGIBILITY_REVIEW_OPERATIONS
       : (
@@ -263,14 +266,27 @@ class PostgresEligibilityReviewSession implements EligibilityReviewSession {
   }
 
   async activeReplacement(
-    proposal: EligibilityProposal,
-  ): Promise<ReviewRevision | null> {
+    proposalId: string,
+  ): Promise<ReviewResult<ReviewRevision>> {
+    // A reviewer acts through the authorized destination profile. Only an
+    // already-published proposal can be selected from another profile, and
+    // only from the same owner and opportunity as the shared rule.
+    const previous = await this.client.query<
+      Pick<ProposalRow, 'status' | 'requirement_id' | 'revision'>
+    >(
+      `SELECT status, requirement_id, revision FROM eligibility_requirement_proposals
+       WHERE owner_id = $1 AND opportunity_id = $3 AND proposal_id = $4
+         AND (profile_id = $2 OR status = 'approved')`,
+      [...this.values, proposalId],
+    );
+    const proposal = previous.rows[0];
+    if (!proposal) return { ok: false, error: 'not_found' };
     if (
       proposal.status !== 'approved' ||
-      !proposal.requirementId ||
+      !proposal.requirement_id ||
       !proposal.revision
     )
-      return null;
+      return { ok: false, error: 'conflict' };
     const { rows } = await this.client.query<{
       requirement_id: string;
       revision: string;
@@ -284,17 +300,20 @@ class PostgresEligibilityReviewSession implements EligibilityReviewSession {
       [
         this.ownerId,
         this.scope.opportunityId,
-        proposal.requirementId,
+        proposal.requirement_id,
         proposal.revision,
       ],
     );
     const predecessor = rows[0];
     return predecessor
       ? {
-          requirementId: predecessor.requirement_id,
-          revision: predecessor.revision,
+          ok: true,
+          value: {
+            requirementId: predecessor.requirement_id,
+            revision: predecessor.revision,
+          },
         }
-      : null;
+      : { ok: false, error: 'conflict' };
   }
 
   async publishRule(

@@ -64,6 +64,13 @@ export interface FactEvidenceRef {
   readonly quote: string;
 }
 
+export interface FactEvidenceAnchor {
+  readonly start: number;
+  readonly end: number;
+  readonly quoteSha256: string;
+  readonly extractorVersion: string | null;
+}
+
 export interface AccreditedFact {
   readonly id: string;
   readonly profileId: ProfileId;
@@ -79,7 +86,7 @@ export interface AccreditedFact {
     | Readonly<{ state: 'self_declared' | 'unverified' }>
     | Readonly<{
         state: 'verified';
-        source: FactEvidenceRef;
+        source: FactEvidenceRef & { readonly anchor?: FactEvidenceAnchor };
         verifiedBy: string;
         verifiedAt: CalendarDate;
         validOn: CalendarDate;

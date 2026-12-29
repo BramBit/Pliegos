@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
+import { findLiquidityAmendmentSignal } from '../../domain/services/liquidity-amendment-signal';
 import { err, ok, Result } from '../../../shared/domain/result';
 import {
   isAssessmentCalendarDate,
   isLiquidityDecimal,
 } from '../../domain/services/liquidity-evaluator';
+import { confirmedZeroLiabilityBehavior } from '../../domain/services/zero-liability-clause';
 import type { RequirementCandidate } from '../../domain/value-objects/liquidity-assessment';
 import type {
   CandidateDraft,
@@ -31,13 +33,9 @@ export const FINANCIAL_SECTIONS =
   /liquidez|endeudamiento|rentabilidad|cobertura de intereses|r\.?u\.?p\.?\b|registro único de proponentes|pasivo corriente|adenda/i;
 export const LIQUIDITY_THRESHOLD =
   /(?:mayor\s+o\s+igual\s+a|>=|≥)\s*(\d{1,12}(?:[,.]\d{1,18})?)(?!\d|[,.]\d)/i;
-export const ZERO_EXCEPTION =
-  /pasivo\s+corriente\s+(?:sea|es|igual\s+a)\s+(?:cero|0)\b/i;
 export const LATEST_PERIOD = /último\s+año\s+fiscal/i;
 export const EXACT_PERIOD =
   /(?:corte\s+(?:al?|a fecha de)\s+)(\d{4}-\d{2}-\d{2}|\d{1,2}\s+de\s+[a-z]+\s+de\s+\d{4})/i;
-export const SUPERSESSION =
-  /\badenda\b[\s\S]{0,200}\b(?:modifica|sustituye|reemplaza|modificar|sustituir|reemplazar)\b/i;
 const SUBJECT =
   /(?:personas?\s+jur[ií]dicas?(?:\s+nacionales|\s+colombianas)|personas?\s+naturales\s+o\s+jur[ií]dicas\s+nacionales)/i;
 const PRIMARY_SECTIONS =
@@ -98,14 +96,7 @@ function selectPages(
         const primary = page.text.search(PRIMARY_SECTIONS);
         const index =
           primary >= 0 ? primary : page.text.search(FINANCIAL_SECTIONS);
-        const supersession = page.text.search(SUPERSESSION);
-        const contextStart =
-          supersession >= 0 &&
-          supersession < index &&
-          index - supersession < 3000
-            ? supersession
-            : index;
-        const start = Math.max(0, contextStart - 150);
+        const start = Math.max(0, index - 150);
         return {
           page: page.pageNumber,
           text: page.text.slice(start, start + 3500),
@@ -135,6 +126,7 @@ function cutoff(text: string): string | null {
 
 function normalizeRule(
   draft: CandidateDraft,
+  document: EligibilityDocument,
 ): RequirementCandidate['rule'] | null {
   if (draft.indicator !== 'liquidity') return null;
   const thresholds = draft.citations.filter(
@@ -157,12 +149,6 @@ function normalizeRule(
     (!latest && !dates.length)
   )
     return null;
-  const zero = draft.citations.some(
-    (ref) =>
-      ref.purpose === 'exception' &&
-      ZERO_EXCEPTION.test(ref.quote) &&
-      /cumplir|cumple/i.test(ref.quote),
-  );
   return {
     operator: 'gte',
     threshold,
@@ -170,8 +156,54 @@ function normalizeRule(
     period: latest
       ? { kind: 'latest_fiscal_period_in_rup' }
       : { kind: 'exact_cutoff', date: dates[0] },
-    zeroCurrentLiabilities: zero ? 'explicitly_complies' : 'unresolved',
+    zeroCurrentLiabilities: confirmedZeroLiabilityBehavior(
+      draft.citations,
+      document.pages,
+    ),
   };
+}
+
+function documentCitation(
+  document: EligibilityDocument,
+  fileId: string,
+  citation: CandidateDraft['citations'][number],
+  start: number,
+): EligibilityProposalCandidate['evidence'][number] {
+  return {
+    ...citation,
+    fileId,
+    sha256: document.sha256,
+    digestOf: 'original_pdf',
+    officialDocumentId: document.officialDocumentId,
+    origin: 'manual_upload',
+    contentMatch: 'unverified',
+    documentVersion: null,
+    documentDate: null,
+    start,
+    end: start + citation.quote.length,
+    extractorVersion: document.extractorVersion,
+  };
+}
+
+function findAmendment(document: EligibilityDocument, fileId: string) {
+  for (const page of document.pages) {
+    if (page.status !== 'extracted') continue;
+    const signal = findLiquidityAmendmentSignal(page.text);
+    if (!signal) continue;
+    const quote = signal[0].trim();
+    const start = signal.index + signal[0].indexOf(quote);
+    return documentCitation(
+      document,
+      fileId,
+      {
+        page: page.pageNumber,
+        purpose: 'supersession',
+        quote,
+      },
+      start,
+    );
+  }
+  return null;
 }
 
 export class ProposeEligibilityRequirements {
@@ -190,17 +222,23 @@ export class ProposeEligibilityRequirements {
         : null,
     );
     if (!original) return err('not_found');
+    const amendment = findAmendment(original, fileId);
     const selected = selectPages(original);
-    if (!selected.ok) return selected;
-    if (!selected.value.length) return ok([]);
-    const response = await this.proposer.propose(selected.value);
-    if (!response.ok) return response;
+    if (!selected.ok && !amendment) return selected;
+    if (selected.ok && !selected.value.length && !amendment) return ok([]);
+    const response =
+      selected.ok && selected.value.length
+        ? await this.proposer.propose(selected.value)
+        : ok([]);
+    if (!response.ok && !amendment) return response;
+
     const candidates: EligibilityProposalCandidate[] = [];
-    for (const draft of response.value) {
-      const evidence = draft.citations.flatMap((citation) => {
-        const window = selected.value.find(
-          (page) => page.page === citation.page,
-        );
+    for (const draft of response.ok ? response.value : []) {
+      const citations = draft.citations;
+      const evidence = citations.flatMap((citation) => {
+        const window =
+          selected.ok &&
+          selected.value.find((page) => page.page === citation.page);
         const page = original.pages.find(
           (entry) => entry.pageNumber === citation.page,
         );
@@ -209,38 +247,48 @@ export class ProposeEligibilityRequirements {
           !page ||
           !citation.quote.trim() ||
           !window.text.includes(citation.quote)
-        )
+        ) {
           return [];
+        }
         const start = page.text.indexOf(citation.quote);
         if (start < 0 || page.text.indexOf(citation.quote, start + 1) !== -1)
           return [];
-        return [
-          {
-            ...citation,
-            fileId,
-            sha256: original.sha256,
-            digestOf: 'original_pdf' as const,
-            officialDocumentId: original.officialDocumentId,
-            origin: 'manual_upload' as const,
-            contentMatch: 'unverified' as const,
-            documentVersion: null,
-            documentDate: null,
-            start,
-            end: start + citation.quote.length,
-            extractorVersion: original.extractorVersion,
-          },
-        ];
+        return [documentCitation(original, fileId, citation, start)];
       });
-      if (!evidence.length || evidence.length !== draft.citations.length)
+      if (!evidence.length || evidence.length !== citations.length) {
+        if (amendment) continue;
         return err('invalid_citation');
+      }
+      const anchored =
+        amendment &&
+        draft.indicator === 'liquidity' &&
+        !evidence.some(({ purpose }) => purpose === 'supersession')
+          ? [amendment, ...evidence]
+          : evidence;
       candidates.push({
         indicator: draft.indicator,
-        rule: normalizeRule(draft),
+        rule: normalizeRule({ ...draft, citations: anchored }, original),
         applicantKind: evidence.some(({ quote }) => SUBJECT.test(quote))
           ? 'individual_colombian_company'
           : null,
-        evidence,
+        evidence: anchored,
         proposerVersion: this.proposer.version,
+      });
+    }
+    if (
+      amendment &&
+      candidates.every(
+        ({ indicator, evidence }) =>
+          indicator !== 'liquidity' ||
+          !evidence.some(({ purpose }) => purpose === 'supersession'),
+      )
+    ) {
+      candidates.push({
+        indicator: 'liquidity',
+        rule: null,
+        applicantKind: null,
+        evidence: [amendment],
+        proposerVersion: 'document-amendment-signal-v1',
       });
     }
     const result = await this.repository.withScope(scope, async (session) => {

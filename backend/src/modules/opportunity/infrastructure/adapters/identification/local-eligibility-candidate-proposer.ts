@@ -8,9 +8,9 @@ import {
   EXACT_PERIOD,
   LATEST_PERIOD,
   LIQUIDITY_THRESHOLD,
-  SUPERSESSION,
-  ZERO_EXCEPTION,
 } from '../../../application/use-cases/propose-eligibility-requirements.use-case';
+
+import { ZERO_EXCEPTION } from '../../../domain/services/zero-liability-clause';
 
 const INDICATORS = [
   { indicator: 'liquidity', name: /\b(?:índice\s+de\s+)?liquidez\b/i },
@@ -31,7 +31,7 @@ function contexts(pages: readonly CandidatePage[], regex: RegExp) {
 export class LocalEligibilityCandidateProposer
   implements EligibilityCandidateProposer
 {
-  readonly version = 'local-financial-clauses-v1';
+  readonly version = 'local-financial-clauses-v2';
 
   async propose(pages: readonly CandidatePage[]) {
     const drafts: CandidateDraft[] = [];
@@ -58,9 +58,6 @@ export class LocalEligibilityCandidateProposer
           ...contexts(pages, ZERO_EXCEPTION)
             .slice(0, 1)
             .map((ref) => ({ ...ref, purpose: 'exception' as const })),
-          ...contexts(pages, SUPERSESSION)
-            .slice(0, 1)
-            .map((ref) => ({ ...ref, purpose: 'supersession' as const })),
         ],
       });
     }

@@ -41,7 +41,7 @@ const secret = 'synthetic-eligibility-test-secret-with-32-characters';
 // not a copy of the official original, and carries no official index association.
 const periodQuote = 'último año fiscal que se refleje en el RUP';
 const clause = 'mayor o igual a 1,00';
-const exception = 'pasivo corriente sea cero (0)';
+const exception = 'pasivo corriente sea cero (0), cumplirán con el indicador';
 const factQuote = 'RUP sintético de la empresa de prueba';
 const supersession = 'La revisión sintética r2 sustituye a r1.';
 const ruleText = [periodQuote, clause, exception, supersession].join('\n');
@@ -151,7 +151,18 @@ describe('Private eligibility evaluations (HTTP and PostgreSQL)', () => {
           periodEnd: '2025-12-31',
           reportedRatio: ratio,
           currentLiabilitiesCop: liabilities,
-          source: { fileId: factFile, sha256, page: 1, quote: factQuote },
+          source: {
+            fileId: factFile,
+            sha256,
+            page: 1,
+            quote: factQuote,
+            anchor: {
+              start: 0,
+              end: factQuote.length,
+              quoteSha256: createHash('sha256').update(factQuote).digest('hex'),
+              extractorVersion,
+            },
+          },
           verifiedBy: 'fixture-reviewer',
           verifiedAt: fixtureDate,
           validOn: fixtureDate,

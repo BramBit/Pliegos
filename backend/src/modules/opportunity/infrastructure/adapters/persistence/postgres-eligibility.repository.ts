@@ -22,7 +22,12 @@ import {
   verifiedLiquiditySchema,
 } from '../../eligibility.schemas';
 
-import { eligibilityProposalCandidateSchema } from '../../eligibility-review.schemas';
+import {
+  accreditationSourceSchema,
+  eligibilityProposalCandidateSchema,
+} from '../../eligibility-review.schemas';
+import { lockEligibilityScope } from './eligibility-scope-lock';
+import { findLiquidityAmendmentSignal } from '../../../domain/services/liquidity-amendment-signal';
 
 const EVALUATION_COLUMNS = `evaluation_id AS "evaluationId", created_at AS "createdAt",
  requirement_id AS "requirementId", declaration_id AS "declarationId",
@@ -50,9 +55,11 @@ export class PostgresEligibilityRepository implements EligibilityRepository {
             [scope.opportunityId],
           )
         : null;
-      const value = opportunity?.rowCount
-        ? await run(new PostgresEligibilitySession(client, scope))
-        : null;
+      let value: T | null = null;
+      if (opportunity?.rowCount) {
+        await lockEligibilityScope(client, scope.ownerId, scope.opportunityId);
+        value = await run(new PostgresEligibilitySession(client, scope));
+      }
       await client.query('COMMIT');
       return value;
     } catch (error) {
@@ -132,13 +139,42 @@ class PostgresEligibilitySession implements EligibilitySession {
   async hasPendingLiquidityAmendment(): Promise<boolean> {
     const { rowCount } = await this.client.query(
       `SELECT 1 FROM eligibility_requirement_proposals
-         WHERE owner_id = $1 AND profile_id = $2 AND opportunity_id = $3 AND status = 'pending'
+         WHERE owner_id = $1 AND opportunity_id = $2 AND profile_id IS NOT NULL AND status = 'pending'
            AND candidate ->> 'indicator' = 'liquidity'
            AND candidate -> 'evidence' @> '[{"purpose":"supersession"}]'::jsonb
          LIMIT 1 FOR SHARE`,
-      [...this.scopeValues],
+      [this.scope.ownerId, this.scope.opportunityId],
     );
-    return rowCount === 1;
+    if (rowCount === 1) return true;
+
+    // Older proposers could omit the amendment citation. Recheck their still
+    // pending source uploads rather than reclassifying from a cropped excerpt.
+    const legacy = await this.client.query<{ pages: unknown }>(
+      `SELECT d.pages FROM opportunity_document_uploads d
+       WHERE d.owner_id = $1 AND d.opportunity_id = $2
+         AND EXISTS (
+           SELECT 1 FROM eligibility_requirement_proposals p
+           WHERE p.owner_id = d.owner_id AND p.opportunity_id = d.opportunity_id
+             AND p.profile_id IS NOT NULL AND p.status = 'pending'
+             AND (p.candidate ->> 'proposerVersion' = 'local-financial-clauses-v1'
+                  OR p.candidate ->> 'proposerVersion' LIKE 'ollama-citations-v1:%')
+             AND p.candidate -> 'evidence' @> jsonb_build_array(jsonb_build_object('fileId', d.file_id))
+         )
+       ORDER BY d.file_id LIMIT 33 FOR SHARE OF d`,
+      [this.scope.ownerId, this.scope.opportunityId],
+    );
+    if (legacy.rows.length > 32) return true;
+    return legacy.rows.some(({ pages }) => {
+      const result = eligibilityDocumentSchema.shape.pages.safeParse(pages);
+      return (
+        !result.success ||
+        result.data.some(
+          (page) =>
+            page.status === 'extracted' &&
+            findLiquidityAmendmentSignal(page.text) !== null,
+        )
+      );
+    });
   }
 
   async listRequirementIds(): Promise<readonly string[]> {
@@ -193,10 +229,20 @@ class PostgresEligibilitySession implements EligibilitySession {
     const { rows } = await this.client.query<{
       fact_id: string;
       fact: unknown;
+      reviewEvidence: unknown;
     }>(
-      `SELECT fact_id, fact FROM eligibility_facts
-       WHERE owner_id = $1 AND profile_id = $2 AND opportunity_id = $3 AND state = 'verified' AND revoked_at IS NULL
-       ORDER BY fact_id LIMIT 33 FOR SHARE`,
+      `SELECT f.fact_id, f.fact,
+        CASE WHEN f.fact -> 'source' -> 'anchor' IS NULL THEN
+          (SELECT CASE WHEN count(*) = 1 THEN jsonb_agg(s.evidence) -> 0 END
+           FROM eligibility_accreditation_submissions s
+           WHERE s.fact_id = f.fact_id AND s.owner_id = f.owner_id
+             AND s.profile_id = f.profile_id AND s.opportunity_id = f.opportunity_id
+             AND s.status = 'approved')
+        END AS "reviewEvidence"
+       FROM eligibility_facts f
+       WHERE f.owner_id = $1 AND f.profile_id = $2 AND f.opportunity_id = $3
+         AND f.state = 'verified' AND f.revoked_at IS NULL
+       ORDER BY f.fact_id LIMIT 33 FOR SHARE OF f`,
       [...this.scopeValues],
     );
     if (rows.length > 32) throw new Error('Too many accredited facts');
@@ -206,8 +252,27 @@ class PostgresEligibilitySession implements EligibilitySession {
         periodEnd,
         reportedRatio,
         currentLiabilitiesCop,
+        source,
         ...accreditation
       } = verifiedLiquiditySchema.parse(row.fact);
+      const recorded = accreditationSourceSchema.safeParse(
+        row.reviewEvidence,
+      ).data;
+      // The linked approval contains the original anchor for older facts. If
+      // it cannot be tied to the exact original citation, leave it unanchored.
+      const anchor =
+        source.anchor ??
+        (recorded &&
+        recorded.fileId === source.fileId &&
+        recorded.sha256 === source.sha256 &&
+        recorded.page === source.page
+          ? {
+              start: recorded.start,
+              end: recorded.end,
+              quoteSha256: recorded.quoteSha256,
+              extractorVersion: recorded.extractorVersion,
+            }
+          : undefined);
       return {
         id: row.fact_id,
         profileId: this.scope.profileId,
@@ -216,7 +281,11 @@ class PostgresEligibilitySession implements EligibilitySession {
         indicator: 'liquidity',
         unit: 'ratio',
         value: { reportedRatio, currentLiabilitiesCop },
-        accreditation: { state: 'verified', ...accreditation },
+        accreditation: {
+          state: 'verified',
+          ...accreditation,
+          source: { ...source, anchor },
+        },
       };
     });
   }
