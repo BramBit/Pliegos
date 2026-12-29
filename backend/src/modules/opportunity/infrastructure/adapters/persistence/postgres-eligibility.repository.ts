@@ -129,6 +129,18 @@ class PostgresEligibilitySession implements EligibilitySession {
       : null;
   }
 
+  async hasPendingLiquidityAmendment(): Promise<boolean> {
+    const { rowCount } = await this.client.query(
+      `SELECT 1 FROM eligibility_requirement_proposals
+         WHERE owner_id = $1 AND profile_id = $2 AND opportunity_id = $3 AND status = 'pending'
+           AND candidate ->> 'indicator' = 'liquidity'
+           AND candidate -> 'evidence' @> '[{"purpose":"supersession"}]'::jsonb
+         LIMIT 1 FOR SHARE`,
+      [...this.scopeValues],
+    );
+    return rowCount === 1;
+  }
+
   async listRequirementIds(): Promise<readonly string[]> {
     const { rows } = await this.client.query<{ requirement_id: string }>(
       `SELECT DISTINCT requirement_id FROM eligibility_requirements

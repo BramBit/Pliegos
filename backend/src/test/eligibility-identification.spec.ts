@@ -52,6 +52,7 @@ function fixture() {
     listRequirementIds: jest.fn(),
     loadRules: jest.fn(),
     loadVerifiedFacts: jest.fn(),
+    hasPendingLiquidityAmendment: jest.fn(),
     loadProposalCandidate: jest.fn(),
     addDeclaration: jest.fn(),
     loadDeclaration: jest.fn(),

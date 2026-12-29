@@ -175,6 +175,7 @@ export class EvaluateParticipationRequirement {
     rules: readonly ReviewedRule[],
     declaration: AccreditedFact | null,
   ) {
+    const pendingAmendment = await session.hasPendingLiquidityAmendment();
     const facts = [...(await session.loadVerifiedFacts())];
     if (declaration) facts.push(declaration);
     const sources = rules.flatMap(({ candidate }) => candidate.evidence);
@@ -279,7 +280,7 @@ export class EvaluateParticipationRequirement {
       facts,
       pages,
       documentCoverage:
-        applicable.length !== 1
+        pendingAmendment || applicable.length !== 1
           ? 'unresolved'
           : ruleFilesIncomplete && applicable[0].documentCoverage === 'complete'
             ? 'incomplete'

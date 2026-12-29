@@ -484,6 +484,16 @@ describe('Eligibility approval workflow (HTTP and PostgreSQL)', () => {
     const adendaId = (
       await propose(scope, await upload(scope, adendaText)).expect(200)
     ).body[0].proposalId;
+    const pending = await get(
+      scope,
+      `eligibility-evaluations/${before.evaluationId}`,
+    ).expect(200);
+    expect(pending.body).toMatchObject({ status: 'stale', assessment: null });
+    const disputed = await evaluate(scope, original.requirementId).expect(200);
+    expect(disputed.body.assessment).toMatchObject({
+      outcome: 'no evaluable',
+      reasons: ['RULE_APPLICABILITY_UNRESOLVED'],
+    });
     await reviewRule(scope, adendaId).expect(422);
     const updated = (
       await reviewRule(scope, adendaId, {

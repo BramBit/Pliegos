@@ -63,6 +63,7 @@ export interface EligibilitySession {
   loadProposalCandidate(
     id: string,
   ): Promise<EligibilityProposalCandidate | null>;
+  hasPendingLiquidityAmendment(): Promise<boolean>;
   listRequirementIds(): Promise<readonly string[]>;
   loadRules(requirementId: string): Promise<readonly ReviewedRule[]>;
   loadVerifiedFacts(): Promise<readonly AccreditedFact[]>;
