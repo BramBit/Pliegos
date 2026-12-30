@@ -2,7 +2,7 @@ import { ProfileAccessService } from './profile-access.service';
 import { ProfileRepositoryPort } from '../../domain/ports/profile.repository.port';
 import { asProfileId, asUserId } from '../../../shared/domain/typed-id';
 import { Profile } from '../../domain/entities/profile.entity';
-import { DomainErrorException } from '../../../shared/infrastructure/http/global-exception.filter';
+import { DomainErrorException } from '../../../shared/domain/domain-error.exception';
 
 describe('ProfileAccessService', () => {
   let service: ProfileAccessService;
@@ -61,10 +61,14 @@ describe('ProfileAccessService', () => {
         sub: 'user-a-id',
         role: 'user',
       });
-    } catch (err: any) {
+    } catch (err) {
       expect(err).toBeInstanceOf(DomainErrorException);
-      expect(err.domainError.type).toBe('ProfileNotFoundError');
-      expect(err.domainError.profileId).toBe('non-existent');
+      expect(err).toMatchObject({
+        domainError: {
+          type: 'ProfileNotFoundError',
+          profileId: 'non-existent',
+        },
+      });
     }
   });
 
@@ -82,10 +86,11 @@ describe('ProfileAccessService', () => {
         sub: 'user-b-id',
         role: 'user',
       });
-    } catch (err: any) {
+    } catch (err) {
       expect(err).toBeInstanceOf(DomainErrorException);
-      expect(err.domainError.type).toBe('ProfileNotFoundError');
-      expect(err.domainError.profileId).toBe(profileA.id);
+      expect(err).toMatchObject({
+        domainError: { type: 'ProfileNotFoundError', profileId: profileA.id },
+      });
     }
   });
 });

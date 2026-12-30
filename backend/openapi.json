@@ -1,6 +1,1384 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/profiles/{profileId}/opportunities/{opportunityId}/eligibility-accreditations": {
+      "post": {
+        "operationId": "EligibilityReviewController_submit",
+        "parameters": [
+          {
+            "name": "opportunityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+            }
+          },
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "declaration",
+                  "evidence"
+                ],
+                "properties": {
+                  "declaration": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "periodEnd",
+                      "reportedRatio",
+                      "currentLiabilitiesCop"
+                    ],
+                    "properties": {
+                      "periodEnd": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "reportedRatio": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 60
+                      },
+                      "currentLiabilitiesCop": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 60
+                      }
+                    }
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "fileId",
+                      "page",
+                      "start",
+                      "end"
+                    ],
+                    "properties": {
+                      "fileId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "page": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500
+                      },
+                      "start": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1048576,
+                        "description": "Offset UTF-16 inclusivo."
+                      },
+                      "end": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1048576,
+                        "description": "Offset UTF-16 exclusivo."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccreditationSubmissionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Presentar una declaración de liquidez y su evidencia documental propia.",
+        "tags": [
+          "Opportunities"
+        ]
+      }
+    },
+    "/profiles/{profileId}/opportunities/{opportunityId}/eligibility-accreditations/{submissionId}/review": {
+      "post": {
+        "operationId": "EligibilityReviewController_accreditationDecision",
+        "parameters": [
+          {
+            "name": "submissionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "opportunityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+            }
+          },
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "decision",
+                      "reason"
+                    ],
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "enum": [
+                          "reject",
+                          "revoke"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "decision",
+                      "reason",
+                      "validOn",
+                      "validThrough",
+                      "rupFinal",
+                      "latestFiscalPeriodInRup"
+                    ],
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "enum": [
+                          "approve"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "validOn": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "validThrough": {
+                        "type": "string",
+                        "format": "date",
+                        "nullable": true
+                      },
+                      "rupFinal": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "latestFiscalPeriodInRup": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccreditationReviewDecisionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Registrar revisión documental manual de Pliegos, rechazo o revocación de la acreditación.",
+        "tags": [
+          "Opportunities"
+        ]
+      }
+    },
+    "/profiles/{profileId}/opportunities/{opportunityId}/eligibility-evaluations": {
+      "post": {
+        "operationId": "EligibilityEvaluationsController_create",
+        "parameters": [
+          {
+            "name": "opportunityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+            }
+          },
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "requirementId",
+                  "referenceDate",
+                  "applicantKind"
+                ],
+                "properties": {
+                  "requirementId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "referenceDate": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "applicantKind": {
+                    "type": "string",
+                    "enum": [
+                      "individual_colombian_company"
+                    ]
+                  },
+                  "declaration": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "periodEnd",
+                      "reportedRatio",
+                      "currentLiabilitiesCop"
+                    ],
+                    "description": "Opcional. Se conserva como declaración sin acreditar.",
+                    "properties": {
+                      "periodEnd": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "reportedRatio": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 60
+                      },
+                      "currentLiabilitiesCop": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 60
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EligibilityEvaluationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inexistente o fuera del ámbito del propietario.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Evaluar o reutilizar un resultado privado de liquidez sobre un requisito revisado.",
+        "tags": [
+          "Opportunities"
+        ]
+      }
+    },
+    "/profiles/{profileId}/opportunities/{opportunityId}/eligibility-evaluations/{evaluationId}": {
+      "get": {
+        "operationId": "EligibilityEvaluationsController_get",
+        "parameters": [
+          {
+            "name": "evaluationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "opportunityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+            }
+          },
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EligibilityEvaluationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inexistente o fuera del ámbito del propietario.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consultar una evaluación privada y detectar cambios en sus evidencias.",
+        "tags": [
+          "Opportunities"
+        ]
+      }
+    },
+    "/profiles/{profileId}/opportunities/{opportunityId}/eligibility-proposals": {
+      "post": {
+        "operationId": "EligibilityProposalsController_create",
+        "parameters": [
+          {
+            "name": "opportunityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "fileId"
+                ],
+                "properties": {
+                  "fileId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Identificar cláusulas y presentar propuestas pendientes de revisión.",
+        "tags": [
+          "Opportunities"
+        ]
+      }
+    },
+    "/profiles/{profileId}/opportunities/{opportunityId}/eligibility-proposals/{proposalId}/preliminary-comparison": {
+      "post": {
+        "operationId": "EligibilityEvaluationsController_compare",
+        "parameters": [
+          {
+            "name": "proposalId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "opportunityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+            }
+          },
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "periodEnd",
+                  "reportedRatio",
+                  "currentLiabilitiesCop"
+                ],
+                "properties": {
+                  "periodEnd": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "reportedRatio": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 60
+                  },
+                  "currentLiabilitiesCop": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 60
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreliminaryLiquidityDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inexistente o fuera del ámbito del propietario.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Comparar una propuesta de liquidez con valores declarados.",
+        "tags": [
+          "Opportunities"
+        ]
+      }
+    },
+    "/profiles/{profileId}/opportunities/{opportunityId}/eligibility-proposals/{proposalId}/review": {
+      "post": {
+        "operationId": "EligibilityReviewController_ruleDecision",
+        "parameters": [
+          {
+            "name": "proposalId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "opportunityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+            }
+          },
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "decision",
+                      "reason"
+                    ],
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "enum": [
+                          "reject"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "decision",
+                      "reason",
+                      "applicantKind",
+                      "documentIdentityConfirmed",
+                      "coverageConfirmed"
+                    ],
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "enum": [
+                          "approve"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "applicantKind": {
+                        "type": "string",
+                        "enum": [
+                          "individual_colombian_company"
+                        ]
+                      },
+                      "documentIdentityConfirmed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "coverageConfirmed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "ocrConfirmed": {
+                        "type": "boolean"
+                      },
+                      "replacesProposalId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleReviewDecisionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Aprobar o rechazar una propuesta con permiso de revisión del requisito.",
+        "tags": [
+          "Opportunities"
+        ]
+      }
+    },
+    "/profiles/{profileId}/opportunities/{opportunityId}/eligibility-requirements": {
+      "get": {
+        "operationId": "EligibilityEvaluationsController_list",
+        "parameters": [
+          {
+            "name": "opportunityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+            }
+          },
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EligibilityRequirementSummaryDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inexistente o fuera del ámbito del propietario.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Listar identificadores de requisitos revisados en el ámbito del propietario.",
+        "tags": [
+          "Opportunities"
+        ]
+      }
+    },
+    "/profiles/{profileId}/opportunities/{opportunityId}/eligibility-review": {
+      "get": {
+        "operationId": "EligibilityReviewController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 1
+            }
+          },
+          {
+            "name": "opportunityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+            }
+          },
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EligibilityReviewQueueDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consultar propuestas, acreditaciones y decisiones visibles en el ámbito.",
+        "tags": [
+          "Opportunities"
+        ]
+      }
+    },
     "/auth/me": {
       "get": {
         "description": "Retorna el identificador, correo y rol del usuario actualmente autenticado.",
@@ -2061,6 +3439,920 @@
       }
     },
     "schemas": {
+      "AccreditationDeclarationDto": {
+        "type": "object",
+        "properties": {
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "reportedRatio": {
+            "type": "string",
+            "nullable": true
+          },
+          "currentLiabilitiesCop": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "periodEnd",
+          "reportedRatio",
+          "currentLiabilitiesCop"
+        ]
+      },
+      "AccreditationReviewDecisionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "revoked"
+            ]
+          },
+          "factId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "audit": {
+            "$ref": "#/components/schemas/EligibilityAuditDecisionDto"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "factId",
+          "audit"
+        ]
+      },
+      "AccreditationSourceDto": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "page": {
+            "type": "number",
+            "minimum": 1
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Offset UTF-16 inclusivo."
+          },
+          "end": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Offset UTF-16 exclusivo."
+          },
+          "extractorVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "quoteSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "fileId",
+          "sha256",
+          "page",
+          "start",
+          "end",
+          "extractorVersion",
+          "quoteSha256"
+        ]
+      },
+      "AccreditationSubmissionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "revoked"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "DeclaredLiquidityDto": {
+        "type": "object",
+        "properties": {
+          "evidenceLevel": {
+            "type": "string",
+            "enum": [
+              "self_declared"
+            ]
+          },
+          "comparison": {
+            "type": "string",
+            "enum": [
+              "meets_threshold",
+              "below_threshold",
+              "undetermined"
+            ]
+          },
+          "threshold": {
+            "type": "string"
+          },
+          "reportedRatio": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "evidenceLevel",
+          "comparison",
+          "threshold",
+          "reportedRatio"
+        ]
+      },
+      "EligibilityAuditDecisionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "revoke"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "actorId",
+          "decision",
+          "reason",
+          "decidedAt"
+        ]
+      },
+      "EligibilityEvaluationDto": {
+        "type": "object",
+        "properties": {
+          "evaluationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requirementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "stale"
+            ]
+          },
+          "assessment": {
+            "nullable": true,
+            "description": "Nulo cuando cambian los insumos de la evaluación.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LiquidityAssessmentDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "evaluationId",
+          "requirementId",
+          "referenceDate",
+          "createdAt",
+          "status",
+          "assessment"
+        ]
+      },
+      "EligibilityRequirementSummaryDto": {
+        "type": "object",
+        "properties": {
+          "requirementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "indicator": {
+            "type": "string",
+            "enum": [
+              "liquidity"
+            ]
+          }
+        },
+        "required": [
+          "requirementId",
+          "indicator"
+        ]
+      },
+      "EligibilityReviewQueueDto": {
+        "type": "object",
+        "properties": {
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueProposalDto"
+            }
+          },
+          "accreditations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueAccreditationDto"
+            }
+          }
+        },
+        "required": [
+          "proposals",
+          "accreditations"
+        ]
+      },
+      "FactCitationDto": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "page": {
+            "type": "number",
+            "minimum": 1
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fileId",
+          "sha256",
+          "page",
+          "quote"
+        ]
+      },
+      "LiquidityAssessmentDto": {
+        "type": "object",
+        "properties": {
+          "requirementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ruleRevision": {
+            "type": "string",
+            "nullable": true
+          },
+          "evaluatorVersion": {
+            "type": "string"
+          },
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "documentCoverage": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "incomplete",
+              "unresolved"
+            ],
+            "description": "Cobertura del requisito revisado."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "cumple",
+              "no cumple",
+              "sin acreditar",
+              "no evaluable"
+            ]
+          },
+          "factEvidenceLevel": {
+            "type": "string",
+            "enum": [
+              "self_declared",
+              "document_supported",
+              "officially_verified"
+            ],
+            "nullable": true
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "THRESHOLD_MET",
+                "THRESHOLD_NOT_MET",
+                "ZERO_LIABILITY_EXCEPTION",
+                "MISSING_ACCREDITATION",
+                "SELF_DECLARED",
+                "ACCREDITATION_EXPIRED",
+                "FACT_PERIOD_MISMATCH",
+                "FACT_CONFLICT",
+                "UNSUPPORTED_APPLICANT",
+                "RULE_NOT_REVIEWED",
+                "RULE_APPLICABILITY_UNRESOLVED",
+                "DOCUMENT_INCOMPLETE",
+                "DOCUMENT_REFERENCE_INVALID",
+                "OCR_AMBIGUOUS",
+                "ZERO_LIABILITY_RULE_UNRESOLVED",
+                "INVALID_REFERENCE_DATE"
+              ]
+            }
+          },
+          "justification": {
+            "type": "string"
+          },
+          "evidenceUsed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequirementCitationDto"
+            }
+          },
+          "factIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "factEvidenceUsed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FactCitationDto"
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "uncertainties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "documentary",
+                "accreditation",
+                "conflict"
+              ]
+            }
+          }
+        },
+        "required": [
+          "requirementId",
+          "ruleRevision",
+          "evaluatorVersion",
+          "referenceDate",
+          "documentCoverage",
+          "outcome",
+          "factEvidenceLevel",
+          "reasons",
+          "justification",
+          "evidenceUsed",
+          "factIds",
+          "factEvidenceUsed",
+          "missing",
+          "uncertainties"
+        ]
+      },
+      "PreliminaryLiquidityDto": {
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "comparison": {
+            "nullable": true,
+            "description": "Comparación aritmética de una propuesta. Aplicabilidad, vigencia, adendas y acreditación pueden seguir pendientes.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeclaredLiquidityDto"
+              }
+            ]
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequirementCitationDto"
+            }
+          }
+        },
+        "required": [
+          "proposalId",
+          "comparison",
+          "citations"
+        ]
+      },
+      "ProposalSummaryDto": {
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ]
+          },
+          "indicator": {
+            "type": "string"
+          },
+          "supported": {
+            "type": "boolean",
+            "description": "Tiene una regla estructurada dentro del alcance actual. Requiere revisión."
+          }
+        },
+        "required": [
+          "proposalId",
+          "status",
+          "indicator",
+          "supported"
+        ]
+      },
+      "ProposedCitationDto": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "page": {
+            "type": "number",
+            "minimum": 1
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Offset UTF-16 inclusivo."
+          },
+          "end": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Offset UTF-16 exclusivo."
+          },
+          "extractorVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "quote": {
+            "type": "string"
+          },
+          "digestOf": {
+            "type": "string",
+            "enum": [
+              "original_pdf"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "manual_upload"
+            ]
+          },
+          "contentMatch": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "unverified"
+            ]
+          },
+          "officialDocumentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "threshold",
+              "period",
+              "exception",
+              "supersession"
+            ]
+          }
+        },
+        "required": [
+          "fileId",
+          "sha256",
+          "page",
+          "start",
+          "end",
+          "extractorVersion",
+          "quote",
+          "digestOf",
+          "origin",
+          "contentMatch",
+          "officialDocumentId",
+          "documentVersion",
+          "documentDate",
+          "purpose"
+        ]
+      },
+      "ProposedLiquidityRuleDto": {
+        "type": "object",
+        "properties": {
+          "operator": {
+            "type": "string",
+            "enum": [
+              "gte"
+            ]
+          },
+          "threshold": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "ratio"
+            ]
+          },
+          "period": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "date"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "exact_cutoff"
+                    ]
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "latest_fiscal_period_in_rup"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "zeroCurrentLiabilities": {
+            "type": "string",
+            "enum": [
+              "explicitly_complies",
+              "none",
+              "unresolved"
+            ]
+          }
+        },
+        "required": [
+          "operator",
+          "threshold",
+          "unit",
+          "period",
+          "zeroCurrentLiabilities"
+        ]
+      },
+      "RequirementCitationDto": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "page": {
+            "type": "number",
+            "minimum": 1
+          },
+          "quote": {
+            "type": "string"
+          },
+          "opportunityId": {
+            "type": "string"
+          },
+          "digestOf": {
+            "type": "string",
+            "enum": [
+              "original_pdf"
+            ]
+          },
+          "officialDocumentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "manual_upload"
+            ]
+          },
+          "contentMatch": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "unverified"
+            ]
+          },
+          "documentVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date"
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Offset UTF-16 inclusivo."
+          },
+          "end": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Offset UTF-16 exclusivo."
+          },
+          "extractorVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "threshold",
+              "period",
+              "exception",
+              "supersession"
+            ]
+          }
+        },
+        "required": [
+          "fileId",
+          "sha256",
+          "page",
+          "quote",
+          "opportunityId",
+          "digestOf",
+          "officialDocumentId",
+          "origin",
+          "contentMatch",
+          "documentVersion",
+          "documentDate",
+          "start",
+          "end",
+          "extractorVersion",
+          "purpose"
+        ]
+      },
+      "ReviewCandidateDto": {
+        "type": "object",
+        "properties": {
+          "indicator": {
+            "type": "string"
+          },
+          "rule": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProposedLiquidityRuleDto"
+              }
+            ]
+          },
+          "applicantKind": {
+            "type": "string",
+            "nullable": true
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposedCitationDto"
+            }
+          },
+          "proposerVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "indicator",
+          "rule",
+          "applicantKind",
+          "evidence",
+          "proposerVersion"
+        ]
+      },
+      "ReviewQueueAccreditationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "revoked"
+            ]
+          },
+          "factId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "declaration": {
+            "$ref": "#/components/schemas/AccreditationDeclarationDto"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/AccreditationSourceDto"
+          },
+          "quote": {
+            "type": "string",
+            "nullable": true
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EligibilityAuditDecisionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "factId",
+          "declaration",
+          "evidence",
+          "quote",
+          "decisions"
+        ]
+      },
+      "ReviewQueueProposalDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ]
+          },
+          "requirementId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/ReviewCandidateDto"
+          },
+          "compatible": {
+            "type": "boolean"
+          },
+          "evidenceAvailable": {
+            "type": "boolean"
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EligibilityAuditDecisionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "requirementId",
+          "revision",
+          "candidate",
+          "compatible",
+          "evidenceAvailable",
+          "decisions"
+        ]
+      },
+      "RuleReviewDecisionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "rejected"
+            ]
+          },
+          "requirementId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "audit": {
+            "$ref": "#/components/schemas/EligibilityAuditDecisionDto"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "requirementId",
+          "revision",
+          "audit"
+        ]
+      },
       "CurrentUserResponseDto": {
         "type": "object",
         "properties": {

@@ -36,7 +36,13 @@ describe('RefreshTokenUseCase', () => {
     revokeAllUserRefreshTokens: jest.fn(),
   };
   const jwt = new JwtService({ secret: randomBytes(32) });
-  const useCase = new RefreshTokenUseCase(repository, jwt);
+  const useCase = new RefreshTokenUseCase(repository, jwt, {
+    hashPassword: jest.fn(),
+    verifyPassword: jest.fn(),
+    createRefreshToken: () => 'ab'.repeat(40),
+    hashRefreshToken: (token) =>
+      createHash('sha256').update(token).digest('hex'),
+  });
 
   beforeEach(() => {
     jest.resetAllMocks();

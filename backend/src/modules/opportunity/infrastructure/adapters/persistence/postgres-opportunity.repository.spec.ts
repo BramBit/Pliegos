@@ -92,6 +92,32 @@ describe('PostgresOpportunityRepository (Real Test Database)', () => {
     );
   });
 
+  it.each([{ summary: null }, {}, { summary: '' }])(
+    'reads a persisted analysis without text (%p) as a null summary and preserves metadata',
+    async (legacySummary) => {
+      const opportunity = createSampleOpportunity();
+      const storedAnalysis = {
+        ...legacySummary,
+        summaryStatus: 'unavailable',
+        requirements: [{ text: 'Garantia 3 anos', type: 'technical' }],
+        embeddingGeneratedAt: '2026-03-02T10:00:00.000Z',
+        contentHash: 'stored-analysis-hash',
+      };
+
+      await repo.save(opportunity);
+      await pool.query('UPDATE opportunities SET analysis = $2 WHERE id = $1', [
+        opportunity.id,
+        JSON.stringify(storedAnalysis),
+      ]);
+
+      expect((await repo.findById(opportunity.id))?.analysis).toEqual({
+        ...storedAnalysis,
+        summary: null,
+        embeddingGeneratedAt: new Date(storedAnalysis.embeddingGeneratedAt),
+      });
+    },
+  );
+
   it('persists null categoryCode, isCompetitive=false and amountKnown=false', async () => {
     const opp = createSampleOpportunity({
       id: asOpportunityId('opp-nullable'),

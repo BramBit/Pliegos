@@ -1,7 +1,10 @@
 import { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { apiReference } from '@scalar/nestjs-api-reference';
-import { resolveRequestId } from './modules/shared/infrastructure/http/request-id.middleware';
+import {
+  type RequestWithId,
+  resolveRequestId,
+} from './modules/shared/infrastructure/http/request-id.middleware';
 import {
   AlertDto,
   AlertPageDto,
@@ -62,11 +65,20 @@ export function setupSwaggerAndScalar(app: INestApplication) {
 
   // Exponer el JSON OpenAPI crudo exclusivamente en /api-json
   const httpAdapter = app.getHttpAdapter();
-  httpAdapter.get('/api-json', (req: any, res: any) => {
-    const reqId = resolveRequestId(req);
-    res.setHeader('X-Request-Id', reqId);
-    res.json(document);
-  });
+  httpAdapter.get(
+    '/api-json',
+    (
+      req: RequestWithId,
+      res: {
+        setHeader(name: string, value: string): void;
+        json(body: typeof document): void;
+      },
+    ) => {
+      const reqId = resolveRequestId(req);
+      res.setHeader('X-Request-Id', reqId);
+      res.json(document);
+    },
+  );
 
   // Montar Scalar en /reference como única interfaz interactiva
   app.use(

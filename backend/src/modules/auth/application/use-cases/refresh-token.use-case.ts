@@ -1,13 +1,13 @@
+import {
+  AUTH_CREDENTIALS,
+  AuthCredentials,
+} from '../ports/auth-credentials.port';
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user.repository.port';
-import {
-  generateRefreshTokenString,
-  hashToken,
-} from '../../infrastructure/security/token-hasher';
 import { AuthTokensOutput } from './login.use-case';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -18,6 +18,7 @@ export class RefreshTokenUseCase {
     @Inject(USER_REPOSITORY_PORT)
     private readonly userRepository: UserRepositoryPort,
     private readonly jwtService: JwtService,
+    @Inject(AUTH_CREDENTIALS) private readonly credentials: AuthCredentials,
   ) {}
 
   async execute(input: { refreshToken: string }): Promise<AuthTokensOutput> {
@@ -25,7 +26,9 @@ export class RefreshTokenUseCase {
       throw new UnauthorizedException('Missing refresh token');
     }
 
-    const tokenHash = hashToken(input.refreshToken.trim());
+    const tokenHash = this.credentials.hashRefreshToken(
+      input.refreshToken.trim(),
+    );
     const storedToken = await this.userRepository.findRefreshToken(tokenHash);
 
     if (!storedToken) {
@@ -45,12 +48,12 @@ export class RefreshTokenUseCase {
       throw new UnauthorizedException('User no longer exists');
     }
 
-    const newRawRefreshToken = generateRefreshTokenString();
+    const newRawRefreshToken = this.credentials.createRefreshToken();
     const rotated = await this.userRepository.rotateRefreshToken({
       currentTokenId: storedToken.id,
       currentTokenHash: tokenHash,
       userId: user.id,
-      nextTokenHash: hashToken(newRawRefreshToken),
+      nextTokenHash: this.credentials.hashRefreshToken(newRawRefreshToken),
       nextExpiresAt: new Date(Date.now() + SEVEN_DAYS_MS),
     });
     if (!rotated) {

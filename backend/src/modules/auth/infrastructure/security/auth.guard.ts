@@ -7,6 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import { z } from 'zod';
 import { CurrentUserPayload } from './current-user.decorator';
 
 interface RequestLike {
@@ -14,8 +15,12 @@ interface RequestLike {
   path?: string;
   url?: string;
   user?: CurrentUserPayload;
-  [key: string]: any;
 }
+
+const tokenPayload = z.object({
+  sub: z.string().min(1),
+  role: z.enum(['user', 'admin']),
+});
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -53,12 +58,9 @@ export class AuthGuard implements CanActivate {
     }
 
     try {
-      const payload =
-        await this.jwtService.verifyAsync<CurrentUserPayload>(token);
-      request['user'] = {
-        sub: payload.sub,
-        role: payload.role,
-      };
+      request.user = tokenPayload.parse(
+        await this.jwtService.verifyAsync(token),
+      );
     } catch {
       throw new UnauthorizedException('Invalid or expired token');
     }
@@ -70,7 +72,7 @@ export class AuthGuard implements CanActivate {
     const authHeader = request.headers.authorization;
     if (!authHeader) return undefined;
     const raw = Array.isArray(authHeader) ? authHeader[0] : authHeader;
-    const [type, token] = raw.split(' ');
+    const [type, token] = raw?.split(' ') ?? [];
     return type === 'Bearer' && token ? token : undefined;
   }
 }

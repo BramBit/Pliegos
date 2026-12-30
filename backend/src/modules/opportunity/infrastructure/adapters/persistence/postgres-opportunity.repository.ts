@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { Pool, PoolClient, QueryResult } from 'pg';
+import { z } from 'zod';
 import {
   OpportunityRepositoryPort,
   OpportunitySyncWork,
@@ -15,10 +16,7 @@ import {
   OpportunityFilters,
   PagedOpportunitiesResult,
 } from '../../../domain/value-objects/opportunity-filters';
-import {
-  Analysis,
-  OpportunityStatus,
-} from '../../../domain/value-objects/opportunity.value-objects';
+import { Analysis } from '../../../domain/value-objects/opportunity.value-objects';
 import {
   canonicalizeDepartment,
   getDepartmentSearchTerms,
@@ -58,8 +56,52 @@ export interface OpportunityRow {
   source_external_id: string;
   source_human_reference: string;
   source_original_url: string;
-  analysis: any;
-  change_history: any;
+  analysis: unknown;
+  change_history: unknown;
+}
+
+const storedDate = z
+  .union([z.date(), z.string()])
+  .transform((value) => new Date(value))
+  .pipe(z.date());
+const storedAnalysis = z.looseObject({
+  summary: z
+    .string()
+    .nullish()
+    .transform((summary) => summary || null),
+  summaryStatus: z
+    .enum(['pending', 'ready', 'fallback', 'unavailable'])
+    .optional(),
+  requirements: z.array(
+    z.looseObject({
+      text: z.string(),
+      type: z.enum(['technical', 'financial', 'legal']),
+    }),
+  ),
+  embeddingGeneratedAt: storedDate.nullable(),
+  contentHash: z.string().optional(),
+});
+const storedChanges = z.array(
+  z.looseObject({
+    field: z.string(),
+    previousValue: z.string(),
+    newValue: z.string(),
+    detectedAt: storedDate,
+    material: z.boolean().optional(),
+  }),
+);
+const storedStatus = z.enum([
+  'Draft',
+  'Published',
+  'Amended',
+  'Closed',
+  'Awarded',
+  'Cancelled',
+  'Unknown',
+]);
+
+function decodeJson(value: unknown): unknown {
+  return typeof value === 'string' ? JSON.parse(value) : value;
 }
 
 const UPSERT_OPPORTUNITY_SQL = `
@@ -684,14 +726,8 @@ export class PostgresOpportunityRepository
   }
 
   private mapRowToEntity(row: OpportunityRow): Opportunity {
-    const analysisRaw =
-      typeof row.analysis === 'string'
-        ? JSON.parse(row.analysis)
-        : row.analysis;
-    const changeHistoryRaw =
-      typeof row.change_history === 'string'
-        ? JSON.parse(change_history_string(row.change_history))
-        : row.change_history;
+    const analysisRaw = decodeJson(row.analysis);
+    const changeHistoryRaw = decodeJson(row.change_history);
     const publishedAt = new Date(row.published_at);
 
     return {
@@ -725,7 +761,7 @@ export class PostgresOpportunityRepository
         (row.status === 'Published' || row.status === 'Amended') &&
         (row.closing_date === null ||
           new Date(row.closing_date).getTime() >= Date.now()),
-      status: row.status as OpportunityStatus,
+      status: storedStatus.safeParse(row.status).data ?? 'Unknown',
       sourceStatus: row.source_status ?? null,
       source: {
         sourceName: 'SECOP',
@@ -733,17 +769,10 @@ export class PostgresOpportunityRepository
         humanReference: row.source_human_reference,
         originalUrl: row.source_original_url,
       },
-      analysis: analysisRaw ?? null,
+      analysis: analysisRaw == null ? null : storedAnalysis.parse(analysisRaw),
       changeHistory: Array.isArray(changeHistoryRaw)
-        ? changeHistoryRaw.map((ch: any) => ({
-            ...ch,
-            detectedAt: new Date(ch.detectedAt),
-          }))
+        ? storedChanges.parse(changeHistoryRaw)
         : [],
     };
   }
-}
-
-function change_history_string(v: string): string {
-  return v;
 }

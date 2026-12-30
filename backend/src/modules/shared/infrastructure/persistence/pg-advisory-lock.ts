@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, PoolClient } from 'pg';
 import { DATABASE_POOL } from './database.tokens';
 
 export type LockResult<T> =
@@ -27,7 +27,7 @@ export class PgAdvisoryLock {
   static async withLock<T = void>(
     pool: Pool,
     name: string,
-    fn: () => Promise<T>,
+    fn: (client: PoolClient) => Promise<T>,
     logger: Logger = new Logger(PgAdvisoryLock.name),
     logBusy = true,
   ): Promise<LockResult<T>> {
@@ -46,7 +46,7 @@ export class PgAdvisoryLock {
         return { executed: false, reason: 'busy' };
       }
 
-      const result = await fn();
+      const result = await fn(client);
       return { executed: true, result };
     } finally {
       if (acquired) {

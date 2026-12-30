@@ -518,3 +518,125 @@ Content-Type: application/json
 GET {{baseUrl}}/profiles/00000000-0000-0000-0000-000000000000
 Authorization: Bearer {{userToken}}
 Accept: application/json
+
+### BE-08 · List reviewed liquidity requirements for an owned profile and SECOP II opportunity
+# Requires a trusted, reviewed requirement in the same owner's scope.
+@eligibilityProfileId = 00000000-0000-4000-a000-000000000011
+@eligibilityOpportunityId = CO1.REQ.8080001
+@eligibilityReferenceDate = 2026-12-01
+
+# @name listEligibilityRequirements
+GET {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-requirements
+Authorization: Bearer {{userToken}}
+
+### Evaluate liquidity or reuse the identical evaluation
+# Set this to an ID returned by listEligibilityRequirements.
+@eligibilityRequirementId = 00000000-0000-4000-a000-000000000021
+
+# @name evaluateLiquidity
+POST {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-evaluations
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "requirementId": "{{eligibilityRequirementId}}",
+  "referenceDate": "{{eligibilityReferenceDate}}",
+  "applicantKind": "individual_colombian_company",
+  "declaration": {
+    "periodEnd": "2025-12-31",
+    "reportedRatio": "1.00",
+    "currentLiabilitiesCop": "1000"
+  }
+}
+
+### Consult result or detect changed evidence
+GET {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-evaluations/{{evaluateLiquidity.response.body.$.evaluationId}}
+Authorization: Bearer {{userToken}}
+
+### BE-08 · Identify clauses in an owned SECOP II upload with completed extraction
+@eligibilityDocumentId = 00000000-0000-4000-a000-000000000031
+@eligibilityReviewerToken = dummy-scoped-reviewer-token
+
+# @name proposeEligibilityRequirements
+POST {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-proposals
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "fileId": "{{eligibilityDocumentId}}"
+}
+
+### Compare declared liquidity immediately after identifying a supported clause
+@eligibilityProposalId = {{proposeEligibilityRequirements.response.body.$[0].proposalId}}
+POST {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-proposals/{{eligibilityProposalId}}/preliminary-comparison
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "periodEnd": "2025-12-31",
+  "reportedRatio": "1.25",
+  "currentLiabilitiesCop": "1000"
+}
+
+### Review queue and audit visible to the owner or a reviewer with the corresponding grant
+GET {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-review?page=1
+Authorization: Bearer {{eligibilityReviewerToken}}
+
+### Approve a compatible rule after checking the original document and its scope
+POST {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-proposals/{{eligibilityProposalId}}/review
+Authorization: Bearer {{eligibilityReviewerToken}}
+Content-Type: application/json
+
+{
+  "decision": "approve",
+  "applicantKind": "individual_colombian_company",
+  "reason": "Se verificó el PDF original, la cita y la aplicabilidad del requisito para este proponente.",
+  "documentIdentityConfirmed": true,
+  "coverageConfirmed": true
+}
+
+### Present a declaration with an excerpt from an owned, digitally extracted RUP
+@eligibilityRupFileId = 00000000-0000-4000-a000-000000000032
+# @name submitEligibilityAccreditation
+POST {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-accreditations
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "declaration": {
+    "periodEnd": "2025-12-31",
+    "reportedRatio": "1.00",
+    "currentLiabilitiesCop": "1000"
+  },
+  "evidence": {
+    "fileId": "{{eligibilityRupFileId}}",
+    "page": 1,
+    "start": 0,
+    "end": 30
+  }
+}
+
+### Record a manual documentary accreditation within Pliegos
+@eligibilitySubmissionId = {{submitEligibilityAccreditation.response.body.$.id}}
+POST {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-accreditations/{{eligibilitySubmissionId}}/review
+Authorization: Bearer {{eligibilityReviewerToken}}
+Content-Type: application/json
+
+{
+  "decision": "approve",
+  "reason": "Los valores y el ejercicio reportados coinciden con el documento revisado.",
+  "validOn": "2026-12-01",
+  "validThrough": null,
+  "rupFinal": true,
+  "latestFiscalPeriodInRup": true
+}
+
+### Revoke manual accreditation and invalidate evaluations that included the fact
+POST {{baseUrl}}/profiles/{{eligibilityProfileId}}/opportunities/{{eligibilityOpportunityId}}/eligibility-accreditations/{{eligibilitySubmissionId}}/review
+Authorization: Bearer {{eligibilityReviewerToken}}
+Content-Type: application/json
+
+{
+  "decision": "revoke",
+  "reason": "La evidencia usada para la acreditación dejó de ser aplicable."
+}

@@ -1,4 +1,4 @@
-import { Pool, PoolClient } from 'pg';
+import { Pool } from 'pg';
 import { PgAdvisoryLock } from './pg-advisory-lock';
 
 describe('PgAdvisoryLock', () => {

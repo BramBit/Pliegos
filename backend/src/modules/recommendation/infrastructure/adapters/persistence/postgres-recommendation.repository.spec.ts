@@ -384,12 +384,14 @@ describe('PostgresRecommendationRepository (Real Test Database)', () => {
 
       // Set up a query counter on pool.query
       let queryCount = 0;
-      const originalQuery = pool.query.bind(pool);
-      const countingPool = Object.create(pool);
-      countingPool.query = (...args: any[]) => {
-        queryCount++;
-        return (originalQuery as any)(...args);
-      };
+      const countingPool: Pool = Object.create(pool, {
+        query: {
+          value: (text: string, values?: unknown[]) => {
+            queryCount++;
+            return pool.query(text, values);
+          },
+        },
+      });
 
       const countedRepo = new PostgresRecommendationRepository(countingPool);
 

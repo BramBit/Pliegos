@@ -61,7 +61,9 @@ describe('AiModule', () => {
   });
 
   it('has a network-free default for tests', async () => {
-    const fetchMock = jest.spyOn(globalThis, 'fetch');
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('Network access in disabled provider test'));
     const env = loadEnv({ ...commonEnvironment, NODE_ENV: 'test' });
     const module = await Test.createTestingModule({
       imports: [EnvModule, AiModule],

@@ -1,6 +1,5 @@
 export * from './money.vo';
 export * from './relevance-score.vo';
-export * from './opportunity-filters';
 
 /**
  * Normalizes a UNSPSC category code: strips the 'V1.' prefix. Returns null for
@@ -85,7 +84,7 @@ export interface Feedback {
 export type SummaryStatus = 'pending' | 'ready' | 'fallback' | 'unavailable';
 
 export interface Analysis {
-  readonly summary: string;
+  readonly summary: string | null;
   readonly summaryStatus?: SummaryStatus;
   readonly requirements: Requirement[];
   readonly embeddingGeneratedAt: Date | null; // null until the queued analysis job runs
