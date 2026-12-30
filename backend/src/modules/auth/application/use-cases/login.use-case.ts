@@ -1,4 +1,10 @@
 import {
+  AUTH_CREDENTIALS,
+  AuthCredentials,
+  LOGIN_ATTEMPTS,
+  LoginAttempts,
+} from '../ports/auth-credentials.port';
+import {
   Inject,
   Injectable,
   UnauthorizedException,
@@ -10,12 +16,6 @@ import {
   USER_REPOSITORY_PORT,
   UserRepositoryPort,
 } from '../../domain/ports/user.repository.port';
-import { verifyPassword } from '../../infrastructure/security/password-hasher';
-import {
-  generateRefreshTokenString,
-  hashToken,
-} from '../../infrastructure/security/token-hasher';
-import { LoginThrottlerService } from '../../infrastructure/security/login-throttler.service';
 
 export interface LoginInput {
   email: string;
@@ -36,7 +36,8 @@ export class LoginUseCase {
     @Inject(USER_REPOSITORY_PORT)
     private readonly userRepository: UserRepositoryPort,
     private readonly jwtService: JwtService,
-    private readonly loginThrottler: LoginThrottlerService,
+    @Inject(LOGIN_ATTEMPTS) private readonly loginThrottler: LoginAttempts,
+    @Inject(AUTH_CREDENTIALS) private readonly credentials: AuthCredentials,
   ) {}
 
   async execute(input: LoginInput): Promise<AuthTokensOutput> {
@@ -56,7 +57,7 @@ export class LoginUseCase {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    const isPasswordValid = await verifyPassword(
+    const isPasswordValid = await this.credentials.verifyPassword(
       input.password,
       user.passwordHash,
     );
@@ -72,8 +73,8 @@ export class LoginUseCase {
       role: user.role,
     });
 
-    const rawRefreshToken = generateRefreshTokenString();
-    const tokenHash = hashToken(rawRefreshToken);
+    const rawRefreshToken = this.credentials.createRefreshToken();
+    const tokenHash = this.credentials.hashRefreshToken(rawRefreshToken);
     const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS);
 
     await this.userRepository.createRefreshToken({

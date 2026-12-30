@@ -1,9 +1,14 @@
+import type { JobsOptions } from 'bullmq';
+import { z } from 'zod';
 import { Injectable, Logger, LoggerService } from '@nestjs/common';
 import {
   AnalysisQueuePort,
   EnqueueAnalysisOptions,
 } from '../../../domain/ports/analysis-queue.port';
-import { OpportunityId } from '../../../../shared/domain/typed-id';
+import {
+  OpportunityId,
+  asOpportunityId,
+} from '../../../../shared/domain/typed-id';
 
 export const ANALYSIS_QUEUE_NAME = 'opportunity-analysis';
 export const ANALYZE_OPPORTUNITY_JOB_NAME = 'analyze-opportunity';
@@ -13,8 +18,17 @@ export interface AnalyzeOpportunityJobPayload {
   readonly summarize?: boolean;
 }
 
+export const analysisJobPayload = z.object({
+  opportunityId: z.string().min(1).transform(asOpportunityId),
+  summarize: z.boolean().optional(),
+});
+
 export interface IQueueLike {
-  add(name: string, data: any, opts?: any): Promise<any>;
+  add(
+    name: typeof ANALYZE_OPPORTUNITY_JOB_NAME,
+    data: AnalyzeOpportunityJobPayload,
+    opts: JobsOptions,
+  ): Promise<unknown>;
 }
 
 @Injectable()

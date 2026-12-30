@@ -37,7 +37,7 @@ module.exports = {
     },
     {
       name: 'no-circular',
-      severity: 'warn',
+      severity: 'error',
       comment: 'Circular dependency detected',
       from: {},
       to: {

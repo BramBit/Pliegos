@@ -1,7 +1,5 @@
-import { Module, forwardRef } from '@nestjs/common';
-import { BullModule, getQueueToken } from '@nestjs/bullmq';
+import { Module } from '@nestjs/common';
 import { MulterModule } from '@nestjs/platform-express';
-import { Queue } from 'bullmq';
 import { Pool } from 'pg';
 import { DATABASE_POOL } from '../shared/infrastructure/persistence/database.module';
 import { AiModule } from '../shared/infrastructure/ai/ai.module';
@@ -29,13 +27,9 @@ import {
 } from '../alert/domain/ports/alert.repository.port';
 import { RecommendationModule } from '../recommendation/recommendation.module';
 import { AlertModule } from '../alert/alert.module';
-import { PostgresOpportunityRepository } from './infrastructure/adapters/persistence/postgres-opportunity.repository';
+import { OpportunityPersistenceModule } from './infrastructure/opportunity-persistence.module';
 import { SecopAdapter } from './infrastructure/adapters/secop/secop.adapter';
-import { PgVectorAdapter } from './infrastructure/adapters/search/pgvector.adapter';
-import {
-  BullMQAnalysisQueueAdapter,
-  ANALYSIS_QUEUE_NAME,
-} from './infrastructure/adapters/queue/bullmq-analysis-queue.adapter';
+import { OpportunityAnalysisQueueModule } from './infrastructure/opportunity-analysis-queue.module';
 import {
   RECOMMENDATION_INVALIDATION_NOTIFIER,
   RecommendationInvalidationNotifier,
@@ -43,7 +37,6 @@ import {
 import { SyncOpportunitiesUseCase } from './application/use-cases/sync-opportunities.use-case';
 import { SearchOpportunitiesUseCase } from './application/use-cases/search-opportunities.use-case';
 import { GetOpportunityByIdUseCase } from './application/use-cases/get-opportunity-by-id.use-case';
-import { AnalyzeOpportunityJob } from './infrastructure/jobs/analyze-opportunity.job';
 import { OpportunityController } from './infrastructure/controllers/opportunity.controller';
 import { ListOpportunityDocumentsUseCase } from './application/use-cases/list-opportunity-documents.use-case';
 import {
@@ -87,8 +80,9 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
   imports: [
     AiModule,
     AlertModule,
-    forwardRef(() => RecommendationModule),
-    BullModule.registerQueue({ name: ANALYSIS_QUEUE_NAME }),
+    RecommendationModule,
+    OpportunityPersistenceModule,
+    OpportunityAnalysisQueueModule,
     MulterModule.registerAsync({
       inject: [ENV],
       useFactory: (env: Env) => ({
@@ -233,11 +227,6 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
       ) => new ListOpportunityDocumentsUseCase(repo, source),
     },
     {
-      provide: OPPORTUNITY_REPOSITORY_PORT,
-      useFactory: (pool: Pool) => new PostgresOpportunityRepository(pool),
-      inject: [DATABASE_POOL],
-    },
-    {
       provide: OPPORTUNITY_SOURCE_PORT,
       inject: [ENV],
       useFactory: (env: Env) =>
@@ -246,19 +235,6 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
           appToken: env.SECOP_APP_TOKEN,
         }),
     },
-    {
-      provide: SEARCH_INDEX_PORT,
-      useFactory: (pool: Pool, embedder: EmbedderPort) => {
-        return new PgVectorAdapter({ pool, embedder });
-      },
-      inject: [DATABASE_POOL, EMBEDDER_PORT],
-    },
-    {
-      provide: ANALYSIS_QUEUE_PORT,
-      useFactory: (queue: Queue) => new BullMQAnalysisQueueAdapter(queue),
-      inject: [getQueueToken(ANALYSIS_QUEUE_NAME)],
-    },
-    ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),
     {
       provide: SyncOpportunitiesUseCase,
       useFactory: (
@@ -300,10 +276,8 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     },
   ],
   exports: [
-    OPPORTUNITY_REPOSITORY_PORT,
-    SEARCH_INDEX_PORT,
-    ANALYSIS_QUEUE_PORT,
-    ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),
+    OpportunityPersistenceModule,
+    OpportunityAnalysisQueueModule,
     SyncOpportunitiesUseCase,
     SearchOpportunitiesUseCase,
     GetOpportunityByIdUseCase,

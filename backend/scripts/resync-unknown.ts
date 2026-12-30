@@ -8,10 +8,7 @@ import {
 } from '../src/modules/opportunity/infrastructure/adapters/secop/secop.adapter';
 import { PostgresOpportunityRepository } from '../src/modules/opportunity/infrastructure/adapters/persistence/postgres-opportunity.repository';
 import { Opportunity } from '../src/modules/opportunity/domain/entities/opportunity.entity';
-import {
-  asOpportunityId,
-  OpportunityId,
-} from '../src/modules/shared/domain/typed-id';
+import { asOpportunityId } from '../src/modules/shared/domain/typed-id';
 
 export interface ResyncUnknownResult {
   totalProcessed: number;
@@ -24,7 +21,7 @@ export async function resyncUnknownOpportunities(
   pool: Pool,
   adapter: {
     fetchRawByIds: (ids: string[]) => Promise<RawSecopProcess[]>;
-    mapToOpportunity: (raw: RawSecopProcess, id?: OpportunityId) => any;
+    mapToOpportunity: SecopAdapter['mapToOpportunity'];
   },
   batchSize: number = 100,
 ): Promise<ResyncUnknownResult> {

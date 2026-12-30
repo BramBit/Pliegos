@@ -59,7 +59,7 @@ class InflightMetrics {
 
 @Injectable()
 export class AiMetricsService {
-  private readonly overall = new InflightMetrics();
+  private overall = new InflightMetrics();
   private readonly byFeature = new Map<string, InflightMetrics>();
   private lastRecordedAt?: Date;
 
@@ -92,8 +92,7 @@ export class AiMetricsService {
 
   reset(): void {
     this.byFeature.clear();
-    // Re-create overall
-    (this as any).overall = new InflightMetrics();
+    this.overall = new InflightMetrics();
     this.lastRecordedAt = undefined;
   }
 }

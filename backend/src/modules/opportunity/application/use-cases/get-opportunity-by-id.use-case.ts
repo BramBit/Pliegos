@@ -41,7 +41,7 @@ export class GetOpportunityByIdUseCase {
       const summaryStatus: SummaryStatus =
         opportunity.analysis?.summaryStatus ?? 'ready';
       const normalizedAnalysis: Analysis = {
-        summary: opportunity.analysis?.summary ?? '',
+        summary: opportunity.analysis?.summary || null,
         summaryStatus,
         requirements: opportunity.analysis?.requirements ?? [],
         embeddingGeneratedAt:
@@ -61,7 +61,7 @@ export class GetOpportunityByIdUseCase {
     }
 
     const pendingAnalysis: Analysis = {
-      summary: opportunity.analysis?.summary ?? '',
+      summary: opportunity.analysis?.summary || null,
       summaryStatus: 'pending',
       requirements: opportunity.analysis?.requirements ?? [],
       embeddingGeneratedAt: opportunity.analysis?.embeddingGeneratedAt ?? null,

@@ -172,7 +172,13 @@ class FakeOpportunityRepository implements OpportunityRepositoryPort {
   }
 }
 
-class FakeWatchRepository implements Partial<WatchRepositoryPort> {
+class FakeWatchRepository implements WatchRepositoryPort {
+  addWatch = jest.fn();
+  removeWatch = jest.fn();
+  isWatching = jest.fn();
+  findWatchedPaged = jest.fn();
+  getProfileSummary = jest.fn();
+
   public watchersByOpp: Map<string, WatcherProfile[]> = new Map();
   public findWatchersCalls = 0;
 
@@ -182,7 +188,15 @@ class FakeWatchRepository implements Partial<WatchRepositoryPort> {
   }
 }
 
-class FakeAlertRepository implements Partial<AlertRepositoryPort> {
+class FakeAlertRepository implements AlertRepositoryPort {
+  save = jest.fn();
+  findUndelivered = jest.fn();
+  findById = jest.fn();
+  markFailed = jest.fn();
+  findByProfile = jest.fn();
+  markRead = jest.fn();
+  markAllRead = jest.fn();
+
   public createdAlerts: Alert[] = [];
   public createManyCalls = 0;
 
@@ -256,8 +270,8 @@ describe('SyncOpportunitiesUseCase', () => {
       fakeRepo,
       { enqueueDrain },
       fakeLogger,
-      fakeWatchRepo as any,
-      fakeAlertRepo as any,
+      fakeWatchRepo,
+      fakeAlertRepo,
     );
   });
 

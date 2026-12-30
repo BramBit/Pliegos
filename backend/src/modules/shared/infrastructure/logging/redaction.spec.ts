@@ -58,14 +58,16 @@ describe('Redaction Utilities', () => {
         },
       };
 
-      const result = redact(payload) as Record<string, any>;
-
-      expect(result.username).toBe('emilia');
-      expect(result.email).toBe('[REDACTED_EMAIL]');
-      expect(result.password).toBe('[REDACTED]');
-      expect(result.nested.token).toBe('[REDACTED]');
-      expect(result.nested.secret).toBe('[REDACTED]');
-      expect(result.nested.publicInfo).toBe('visible');
+      expect(redact(payload)).toEqual({
+        username: 'emilia',
+        email: '[REDACTED_EMAIL]',
+        password: '[REDACTED]',
+        nested: {
+          token: '[REDACTED]',
+          secret: '[REDACTED]',
+          publicInfo: 'visible',
+        },
+      });
     });
 
     it('redacts items in arrays', () => {
@@ -75,12 +77,11 @@ describe('Redaction Utilities', () => {
         'plain string',
       ];
 
-      const result = redact(list) as any[];
-
-      expect(result[0]).toBe('[REDACTED_EMAIL]');
-      expect(result[1].token).toBe('[REDACTED]');
-      expect(result[1].note).toBe('user note');
-      expect(result[2]).toBe('plain string');
+      expect(redact(list)).toEqual([
+        '[REDACTED_EMAIL]',
+        { token: '[REDACTED]', note: 'user note' },
+        'plain string',
+      ]);
     });
 
     it('redacts Error objects message and stack', () => {

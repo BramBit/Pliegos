@@ -67,7 +67,7 @@ class FakeAlertRepository implements AlertRepositoryPort {
     return this.alerts.get(id) ?? null;
   }
 
-  async findByProfile(): Promise<any> {
+  async findByProfile(): ReturnType<AlertRepositoryPort['findByProfile']> {
     return { items: [], total: 0, page: 1, pageSize: 20 };
   }
 

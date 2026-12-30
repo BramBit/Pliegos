@@ -17,8 +17,8 @@ interface ProfileRow {
   alerts_enabled?: boolean;
   deadline_alert_days?: number;
   sector: string;
-  capabilities: any;
-  preferences: any;
+  capabilities: Profile['capabilities'] | string | null;
+  preferences: Partial<Profile['preferences']> | string | null;
 }
 
 @Injectable()
@@ -97,11 +97,11 @@ export class PostgresProfileRepository implements ProfileRepositoryPort {
   }
 
   private mapRowToEntity(row: ProfileRow): Profile {
-    const capabilities =
+    const capabilities: Profile['capabilities'] | null =
       typeof row.capabilities === 'string'
         ? JSON.parse(row.capabilities)
         : row.capabilities;
-    const preferences =
+    const preferences: Partial<Profile['preferences']> | null =
       typeof row.preferences === 'string'
         ? JSON.parse(row.preferences)
         : row.preferences;

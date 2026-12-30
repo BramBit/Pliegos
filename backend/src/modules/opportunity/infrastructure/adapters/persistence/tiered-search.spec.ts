@@ -298,7 +298,7 @@ describe('Tiered Search & Hard Exclusions (P8.2 Integration)', () => {
     const testCriteriaList: Array<{
       name: string;
       criteria: Criteria;
-      filterProps: any;
+      filterProps: Parameters<PostgresOpportunityRepository['findPaged']>[0];
     }> = [
       {
         name: 'Amount min and max',

@@ -62,6 +62,23 @@ describe('StructuredLoggerService', () => {
     expect(stderrSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('only accepts strings as the error context and redacts structured data', () => {
+    const logger = new StructuredLoggerService({ nodeEnv: 'production' });
+    logger.error('Failure', 'stack', 'AuthService');
+    logger.error('Failure', 'stack', { password: 'sensitive' });
+
+    expect(JSON.parse(stderrSpy.mock.calls[0][0])).toMatchObject({
+      context: 'AuthService',
+      stack: 'stack',
+    });
+    const structuredError: unknown = JSON.parse(stderrSpy.mock.calls[1][0]);
+    expect(structuredError).not.toHaveProperty('context');
+    expect(structuredError).toMatchObject({
+      data: { password: '[REDACTED]' },
+      stack: 'stack',
+    });
+  });
+
   it('defaults requestId to system when not inside an HTTP request', () => {
     const logger = new StructuredLoggerService({
       nodeEnv: 'production',
