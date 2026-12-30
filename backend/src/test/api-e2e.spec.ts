@@ -5,8 +5,7 @@ import { requireTestDatabaseUrl } from '../modules/shared/testing/test-database-
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { getStorageToken, ThrottlerStorageService } from '@nestjs/throttler';
-import supertest from 'supertest';
-const request = ((supertest as any).default || supertest) as typeof supertest;
+import request from 'supertest';
 import { Pool } from 'pg';
 import { AppModule } from '../app.module';
 import { setupSwaggerAndScalar } from '../setup-swagger';
@@ -27,14 +26,9 @@ import {
   RECOMMENDATION_REPOSITORY_PORT,
 } from '../modules/recommendation/domain/ports/recommendation.repository.port';
 import {
-  ProfileRepositoryPort,
-  PROFILE_REPOSITORY_PORT,
-} from '../modules/profile/domain/ports/profile.repository.port';
-import {
   AlertRepositoryPort,
   ALERT_REPOSITORY_PORT,
 } from '../modules/alert/domain/ports/alert.repository.port';
-import { createAlert } from '../modules/alert/domain/entities/alert.entity';
 import {
   asAlertId,
   asOpportunityId,
@@ -57,7 +51,6 @@ import { listOpportunitiesQuerySchema } from '../modules/opportunity/infrastruct
 describe('Pliegos Phase 1 REST Surface (E2E)', () => {
   let app: INestApplication;
   let pool: Pool;
-  let profileRepo: ProfileRepositoryPort;
   let recRepo: RecommendationRepositoryPort;
   let alertRepo: AlertRepositoryPort;
   let jwtService: JwtService;
@@ -170,9 +163,6 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
     const syncUseCase = moduleFixture.get(SyncOpportunitiesUseCase);
     await syncUseCase.execute({ since: new Date('2026-01-01T00:00:00.000Z') });
 
-    profileRepo = moduleFixture.get<ProfileRepositoryPort>(
-      PROFILE_REPOSITORY_PORT,
-    );
     recRepo = moduleFixture.get<RecommendationRepositoryPort>(
       RECOMMENDATION_REPOSITORY_PORT,
     );
@@ -193,7 +183,7 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
     if (app) {
       await app.close();
     }
-    if (pool && !(pool as any).ending && !(pool as any).ended) {
+    if (pool && !pool.ending && !pool.ended) {
       await pool.end().catch(() => {});
     }
   });
@@ -655,9 +645,10 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
       expect(response.body).toHaveProperty('pageSize', 20);
       expect(Array.isArray(response.body.items)).toBe(true);
       expect(response.body.items.length).toBeGreaterThanOrEqual(1);
-      expect(
-        response.body.items.some((p: any) => p.id === createdProfileId),
-      ).toBe(true);
+      const items: Array<{ id: string }> = response.body.items;
+      expect(items.some((profile) => profile.id === createdProfileId)).toBe(
+        true,
+      );
     });
 
     it('GET /profiles/:id returns profile detail for existing profile and 404 for unknown', async () => {

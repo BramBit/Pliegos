@@ -112,7 +112,7 @@ describe('Legacy Data Repair & Resync Unknown (P7.3)', () => {
       },
     ];
 
-    const fakeAdapter = {
+    const fakeAdapter: Parameters<typeof resyncUnknownOpportunities>[1] = {
       fetchRawByIds: jest.fn().mockResolvedValue(fakeSourceRecords),
       mapToOpportunity: (raw: RawSecopProcess) => {
         const isPublished = raw.estado_del_procedimiento === 'Publicado';

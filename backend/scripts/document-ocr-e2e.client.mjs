@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
-import { seedOpportunity } from './dist/src/modules/shared/testing/seed.js';
+import {
+  seedOpportunity,
+  seedProfile,
+} from './dist/src/modules/shared/testing/seed.js';
 import {
   documentUploadPdf,
   documentScanBitmap,
@@ -310,6 +313,35 @@ async function verifyPartialTimeout() {
   assert.equal((await stored('ocr-timeout')).attempts, 1);
 }
 
+async function verifyCombinedRole() {
+  const profile = '7f6aacf6-75a8-41b7-9886-1815327c13b1';
+  const jwt = await token(owner);
+  const { id } = await http('/auth/me', 200, { headers: auth(jwt) });
+  await seedProfile(pool, profile, id);
+  const eligibility =
+    '/profiles/' +
+    profile +
+    '/opportunities/' +
+    opportunityId +
+    '/eligibility-requirements';
+  assert.deepEqual(await http(eligibility, 200, { headers: auth(jwt) }), []);
+  await http(eligibility, 404, { headers: auth(await token(outsider)) });
+  await upload(
+    'combined-role',
+    documentUploadPdf(['Documento del rol combinado']),
+    jwt,
+  );
+  verifyPages(
+    await terminal('combined-role', jwt),
+    ['digital'],
+    [/documento del rol combinado/iu],
+  );
+  assert.equal((await stored('combined-role')).attempts, 1);
+  console.log(
+    'ROLE=all with isolated Gemini configuration processed a queued PDF and enforced eligibility ownership.',
+  );
+}
+
 const phases = {
   matrix,
   enqueueWhileStopped,
@@ -317,6 +349,7 @@ const phases = {
   waitForClaim,
   verifyAbandonedLease,
   verifyPartialTimeout,
+  verifyCombinedRole,
 };
 
 Promise.resolve()

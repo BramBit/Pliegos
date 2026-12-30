@@ -12,6 +12,7 @@ const database = namespace + '-pg';
 const redis = namespace + '-redis';
 const api = namespace + '-api';
 const worker = namespace + '-worker';
+const combined = namespace + '-all';
 const containers = [];
 const password = randomBytes(16).toString('hex');
 const jwtSecret = randomBytes(24).toString('hex');
@@ -41,8 +42,8 @@ function run(name, args) {
   containers.push(name);
 }
 
-async function waitFor(description, args, isReady = () => true) {
-  const deadline = performance.now() + 20000;
+async function waitFor(description, args, isReady = () => true, seconds = 20) {
+  const deadline = performance.now() + seconds * 1000;
   while (performance.now() < deadline) {
     try {
       if (isReady(docker(args))) return;
@@ -51,7 +52,40 @@ async function waitFor(description, args, isReady = () => true) {
     }
     await delay(250);
   }
-  throw new Error(description + ' did not become ready in 20 seconds');
+  throw new Error(
+    description + ' did not become ready in ' + seconds + ' seconds',
+  );
+}
+
+async function waitForApi(name) {
+  await waitFor(
+    name + ' Docker liveness',
+    ['inspect', '-f', '{{.State.Health.Status}}', name],
+    (status) => status === 'healthy',
+    45,
+  );
+  await waitFor(
+    name + ' PostgreSQL and Redis readiness',
+    [
+      'exec',
+      name,
+      'curl',
+      '--silent',
+      '--fail',
+      'http://127.0.0.1:3000/health/ready',
+    ],
+    (body) => {
+      const result = JSON.parse(body);
+      return (
+        result.status === 'ok' &&
+        result.checks.postgres === 'up' &&
+        result.checks.redis === 'up'
+      );
+    },
+  );
+  console.log(
+    name + ': Docker liveness and PostgreSQL/Redis readiness confirmed.',
+  );
 }
 
 async function waitForWorker(name) {
@@ -76,9 +110,11 @@ async function main() {
       'POSTGRES_DB=' + db,
       '-e',
       'POSTGRES_PASSWORD=' + password,
-      'pgvector/pgvector:pg16',
+      'pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f',
     ]);
-    run(redis, ['redis:7-alpine']);
+    run(redis, [
+      'redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738',
+    ]);
     await waitFor('PostgreSQL', [
       'exec',
       database,
@@ -103,19 +139,11 @@ async function main() {
     const appEnv = [
       ...databaseEnv,
       '-e',
-      'NODE_ENV=test',
-      '-e',
       'JWT_SECRET=' + jwtSecret,
       '-e',
       'REDIS_HOST=' + redis,
       '-e',
       'REDIS_PORT=6379',
-      '-e',
-      'OLLAMA_BASE_URL=http://127.0.0.1:1',
-      '-e',
-      'OLLAMA_EMBED_MODEL=e2e-fixture',
-      '-e',
-      'OLLAMA_CHAT_MODEL=e2e-fixture',
       '-e',
       'SMTP_HOST=127.0.0.1',
       '-e',
@@ -137,28 +165,35 @@ async function main() {
       'node',
       'dist/scripts/migrate.js',
     ]);
-    assert.match(applied, /applied:\s*018_/);
-    assert.match(applied, /applied:\s*019_/);
-    console.log('Migrations 018 and 019 applied to disposable PostgreSQL.');
+    assert.deepEqual(
+      [...applied.matchAll(/applied:\s*(0(?:18|19|20|21|22))_/gu)].map(
+        (entry) => entry[1],
+      ),
+      ['018', '019', '020', '021', '022'],
+    );
+    console.log(
+      'Migrations 018–022 applied in sequence to disposable PostgreSQL.',
+    );
     const resources = ['--cpus', '1', '--memory', '512m'];
-    run(api, [...resources, ...appEnv, '-e', 'ROLE=api', image]);
+    const testEnv = [
+      ...appEnv,
+      '-e',
+      'NODE_ENV=test',
+      '-e',
+      'AI_PROVIDER=disabled',
+    ];
+    run(api, [...resources, ...testEnv, '-e', 'ROLE=api', image]);
     run(worker, [
       ...resources,
-      ...appEnv,
+      '--no-healthcheck',
+      ...testEnv,
       '-e',
       'ROLE=worker',
       image,
       'node',
       'dist/src/worker.js',
     ]);
-    await waitFor('API', [
-      'exec',
-      api,
-      'curl',
-      '--silent',
-      '--fail',
-      'http://127.0.0.1:3000/health/live',
-    ]);
+    await waitForApi(api);
     await waitForWorker(worker);
     console.log(
       docker([
@@ -170,14 +205,14 @@ async function main() {
         '5000',
       ]),
     );
-    const phase = (step) => {
+    const phase = (step, container = api) => {
       const result = docker(
         [
           'exec',
           '-i',
           '-e',
           'E2E_PHASE=' + step,
-          api,
+          container,
           'node',
           '--input-type=module',
           '-',
@@ -211,7 +246,8 @@ async function main() {
     const slowWorker = namespace + '-worker-timeout';
     run(slowWorker, [
       ...resources,
-      ...appEnv,
+      '--no-healthcheck',
+      ...testEnv,
       '-e',
       'ROLE=worker',
       '-e',
@@ -222,9 +258,34 @@ async function main() {
     ]);
     await waitForWorker(slowWorker);
     phase('verifyPartialTimeout');
+    docker(['stop', '-t', '15', slowWorker]);
+    run(combined, [
+      ...resources,
+      ...appEnv,
+      '-e',
+      'ROLE=all',
+      '-e',
+      'NODE_ENV=production',
+      '-e',
+      'AI_PROVIDER=gemini',
+      '-e',
+      'GEMINI_API_KEY=isolated-fixture',
+      '-e',
+      'GEMINI_EMBED_MODEL=fixture-embedding',
+      '-e',
+      'GEMINI_EMBEDDING_REVISION=ci',
+      '-e',
+      'GEMINI_CHAT_MODEL=fixture-chat',
+      image,
+    ]);
+    await waitForApi(combined);
+    phase('verifyCombinedRole', combined);
   } catch (error) {
     for (const name of containers.filter(
-      (container) => container === api || container.startsWith(worker),
+      (container) =>
+        container === api ||
+        container === combined ||
+        container.startsWith(worker),
     )) {
       const result = spawnSync('docker', ['logs', '--tail', '40', name], {
         encoding: 'utf8',

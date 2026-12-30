@@ -13,3 +13,9 @@ overrides:
   '@nestjs/platform-express@12.1.2>multer': 2.5.0
   '@nestjs/config@12.0.1>es-toolkit': 1.53.1
   '@nestjs/swagger@12.0.2>es-toolkit': 1.53.1
+  'express@5.2.1>qs': 6.16.1
+  'superagent@10.4.1>qs': 6.16.1
+  'semver@6.3.1': 6.3.2
+  'semver@7.8.5': 7.8.6
+  'ts-jest@29.4.14>handlebars': 4.7.10
+  'cross-spawn@7.0.6': 7.1.1

@@ -15,40 +15,17 @@ import {
   asProfileId,
 } from '../../../../shared/domain/typed-id';
 import { Opportunity } from '../../../../opportunity/domain/entities/opportunity.entity';
-import {
-  OpportunityStatus,
-  SummaryStatus,
-  Change,
-} from '../../../../opportunity/domain/value-objects/opportunity.value-objects';
+import { OpportunityStatus } from '../../../../opportunity/domain/value-objects/opportunity.value-objects';
 
-interface WatchedRow {
+import {
+  readRelatedOpportunityAnalysis,
+  type RelatedOpportunityRow,
+  type StoredOpportunityChange,
+} from './related-opportunity-row';
+
+interface WatchedRow extends RelatedOpportunityRow {
   added_at: Date | string;
   total_count: string | number;
-  id: string;
-  title: string;
-  description: string;
-  contracting_entity_name: string;
-  contracting_entity_tax_id: string;
-  city: string | null;
-  department: string | null;
-  amount: string | number;
-  amount_known: boolean;
-  currency: string;
-  contract_type: string;
-  procurement_modality: string;
-  is_competitive: boolean;
-  category_code: string;
-  published_at: Date | string;
-  last_published_at: Date | string;
-  closing_date: Date | string | null;
-  is_open_for_submission: boolean;
-  status: string;
-  source_name: string;
-  source_external_id: string;
-  source_human_reference: string;
-  source_original_url: string;
-  analysis: any;
-  change_history: any;
 }
 
 @Injectable()
@@ -247,11 +224,7 @@ export class PostgresWatchRepository implements WatchRepositoryPort {
   }
 
   private mapRowToOpportunity(row: WatchedRow): Opportunity {
-    const analysisRaw =
-      typeof row.analysis === 'string'
-        ? JSON.parse(row.analysis)
-        : row.analysis;
-    const changeHistoryRaw =
+    const changeHistoryRaw: StoredOpportunityChange[] | null =
       typeof row.change_history === 'string'
         ? JSON.parse(row.change_history)
         : row.change_history;
@@ -291,21 +264,9 @@ export class PostgresWatchRepository implements WatchRepositoryPort {
         humanReference: row.source_human_reference,
         originalUrl: row.source_original_url,
       },
-      analysis: analysisRaw
-        ? {
-            summary: analysisRaw.summary ?? null,
-            summaryStatus: (analysisRaw.summaryStatus ??
-              (analysisRaw.summary ? 'ready' : 'unavailable')) as SummaryStatus,
-            requirements: Array.isArray(analysisRaw.requirements)
-              ? analysisRaw.requirements
-              : [],
-            embeddingGeneratedAt: analysisRaw.embeddingGeneratedAt
-              ? new Date(analysisRaw.embeddingGeneratedAt)
-              : null,
-          }
-        : null,
+      analysis: readRelatedOpportunityAnalysis(row.analysis),
       changeHistory: Array.isArray(changeHistoryRaw)
-        ? changeHistoryRaw.map((ch: any) => ({
+        ? changeHistoryRaw.map((ch) => ({
             field: ch.field,
             previousValue: ch.previousValue,
             newValue: ch.newValue,

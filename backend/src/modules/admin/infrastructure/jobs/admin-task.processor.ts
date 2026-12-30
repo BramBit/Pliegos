@@ -7,14 +7,28 @@ import {
 } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
-import { ADMIN_TASKS_QUEUE_NAME } from '../../domain/ports/admin-queue.port';
-import { SyncOpportunitiesUseCase } from '../../../opportunity/application/use-cases/sync-opportunities.use-case';
-import { ReviewFollowUpUseCase } from '../../../alert/application/use-cases/review-follow-up.use-case';
+import {
+  ADMIN_TASKS_QUEUE_NAME,
+  type EnqueueSyncOptions,
+} from '../../domain/ports/admin-queue.port';
+import {
+  SyncOpportunitiesUseCase,
+  type SyncOpportunitiesResult,
+} from '../../../opportunity/application/use-cases/sync-opportunities.use-case';
+import {
+  ReviewFollowUpUseCase,
+  type ReviewFollowUpResult,
+} from '../../../alert/application/use-cases/review-follow-up.use-case';
 import {
   RECOMMENDATION_REFRESH_QUEUE_PORT,
   RecommendationRefreshQueuePort,
 } from '../../../recommendation/domain/ports/recommendation-refresh-queue.port';
 import { ENV, Env } from '../../../../config/env';
+
+type AdminTaskResult =
+  | SyncOpportunitiesResult
+  | ReviewFollowUpResult
+  | { profilesRefreshed: number };
 
 @Processor(ADMIN_TASKS_QUEUE_NAME, { concurrency: 2 })
 @Injectable()
@@ -42,7 +56,7 @@ export class AdminTaskProcessor extends WorkerHost {
     this.logger = logger ?? new Logger(AdminTaskProcessor.name);
   }
 
-  async process(job: Job): Promise<any> {
+  async process(job: Job<EnqueueSyncOptions>): Promise<AdminTaskResult> {
     this.logger.log(`Processing admin task ${job.name} (id: ${job.id})`);
 
     switch (job.name) {

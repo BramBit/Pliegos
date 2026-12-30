@@ -46,6 +46,7 @@ jobs:
           --health-retries 10
     env:
       NODE_ENV: test
+      AI_PROVIDER: disabled
       DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/pliegos_test
       TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/pliegos_test
       REDIS_HOST: 127.0.0.1
@@ -112,8 +113,42 @@ jobs:
         run: |
           pnpm test:cov --ci --json --outputFile "$EVIDENCE_DIR/jest.json" \
             --coverageReporters=text --coverageReporters=json-summary --coverageReporters=lcov
-      - name: Audit production dependencies
-        run: pnpm audit --prod --audit-level=high --json > "$EVIDENCE_DIR/dependency-audit.json"
+      - name: Audit production and development dependencies
+        run: |
+          production=0
+          workspace=0
+          pnpm audit --prod --json > "$EVIDENCE_DIR/dependency-audit.json" || production=$?
+          pnpm audit --json > "$EVIDENCE_DIR/dependency-audit-full.json" || workspace=$?
+          node --input-type=module - "$EVIDENCE_DIR" "$production" "$workspace" <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+
+          const [, , directory, production, workspace] = process.argv;
+          const severities = ['info', 'low', 'moderate', 'high', 'critical'];
+          for (const [name, status, threshold] of [
+            ['dependency-audit', production, 'moderate'],
+            ['dependency-audit-full', workspace, 'high'],
+          ]) {
+            const report = JSON.parse(readFileSync(join(directory, name + '.json'), 'utf8'));
+            assert(!report.error, name + ': dependency audit service reported an error');
+            const counts = report.metadata.vulnerabilities;
+            assert(severities.every((level) => Number.isSafeInteger(counts[level]) && counts[level] >= 0));
+            const advisories = Object.values(report.advisories);
+            for (const level of severities) {
+              assert.equal(advisories.filter(({ severity }) => severity === level).length, counts[level]);
+            }
+            assert.equal(Number(status), Number(advisories.length > 0), name + ': unexpected audit exit status');
+            console.log(name, counts);
+            for (const advisory of advisories) {
+              console.log(advisory.severity, advisory.module_name, advisory.url);
+            }
+            if (severities.slice(severities.indexOf(threshold)).some((level) => counts[level] > 0)) {
+              console.error(name + ': dependency audit reached ' + threshold + ' severity');
+              process.exitCode = 1;
+            }
+          }
+          NODE
       - name: Upload quality evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

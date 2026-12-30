@@ -754,8 +754,7 @@ export function toOpportunityDetailDto(
 ): OpportunityDetail {
   const base = toOpportunitySummaryDto(opportunity, now);
   const summaryStatus = explicitStatus ?? base.summaryStatus;
-  const rawSummary = opportunity.analysis?.summary?.trim() ?? '';
-  const summary = rawSummary.length > 0 ? rawSummary : null;
+  const summary = opportunity.analysis?.summary?.trim() || null;
 
   return {
     ...base,

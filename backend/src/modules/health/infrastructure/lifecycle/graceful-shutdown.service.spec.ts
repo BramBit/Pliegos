@@ -1,7 +1,7 @@
 import { DiscoveryService } from '@nestjs/core';
 import { Pool } from 'pg';
+import { Queue } from 'bullmq';
 import { WorkerHost } from '@nestjs/bullmq';
-import { Queue, Worker } from 'bullmq';
 import { GracefulShutdownService } from './graceful-shutdown.service';
 
 describe('GracefulShutdownService', () => {

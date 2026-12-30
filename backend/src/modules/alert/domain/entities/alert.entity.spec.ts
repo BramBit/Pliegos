@@ -31,7 +31,7 @@ describe('Alert Entity', () => {
       id: asAlertId(''),
       profileId: asProfileId(''),
       opportunityId: asOpportunityId(''),
-      trigger: '' as any,
+      trigger: '' as Parameters<typeof createAlert>[0]['trigger'],
     });
 
     expect(invalid.ok).toBe(false);

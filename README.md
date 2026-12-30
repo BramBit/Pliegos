@@ -296,6 +296,46 @@ La especificación completa está en [`backend/openapi.json`](backend/openapi.js
 
 Salvo el registro, el login, el refresco y cierre de sesión, las sondas `/health/*` y la documentación, todas las rutas requieren `Authorization: Bearer <token>`.
 
+### Evaluación documental de liquidez
+
+BE-08 admite personas jurídicas colombianas que se presentan individualmente.
+La extracción de BE-07 aporta páginas, hash y versión. El identificador de
+cláusulas propone citas y reglas pendientes. El propietario puede comparar de
+inmediato sus valores declarados con una propuesta estructurada de liquidez
+mediante `POST .../eligibility-proposals/:proposalId/preliminary-comparison`.
+La comparación devuelve el umbral y las citas que siguen vigentes en la extracción.
+La aplicabilidad del documento y sus adendas quedan pendientes de confirmación.
+Si se identifica una adenda pendiente para el mismo ámbito, las evaluaciones
+anteriores quedan obsoletas y las nuevas reflejan la incertidumbre.
+
+`self_declared` identifica valores aportados por el propietario.
+`document_supported` identifica valores contrastados con evidencia documental en
+Pliegos. `officially_verified` queda reservado para un contraste efectivo con
+una fuente oficial autorizada. La API todavía carece de esa verificación.
+El resultado acreditado o de incertidumbre se consulta por separado y puede ser
+`cumple`, `no cumple`, `sin acreditar` o `no evaluable`. Registro, perfiles,
+recomendaciones y comparación preliminar están disponibles sin revisión.
+
+Los permisos del flujo opcional de acreditación se provisionan fuera de la API en
+`eligibility_reviewer_grants`, por propietario, perfil, oportunidad, revisor y
+operación (`rule_review` o `fact_review`). Se asignan mediante un operador
+autorizado y se deshabilitan con `revoked_at`. La revisión exige un actor distinto
+del propietario y registra identidad, fecha, decisión y motivo. El revisor
+comprueba el PDF original, la vigencia de la cláusula y el RUP antes de aprobar.
+Una acreditación refleja esa revisión documental dentro de Pliegos.
+
+El backend identifica cláusulas localmente por defecto. El modo opcional
+`ELIGIBILITY_LOCAL_OLLAMA=true` se restringe al entorno de desarrollo, a una
+dirección HTTP literal de loopback (`ELIGIBILITY_OLLAMA_BASE_URL`) y al
+modelo local indicado en `ELIGIBILITY_OLLAMA_CHAT_MODEL`. Los proveedores
+generales de embeddings y generación se configuran por separado. Solo debe
+activarse para tratamiento local autorizado con salida de red bloqueada y
+`OLLAMA_NO_CLOUD=1` en el servicio Ollama. Las respuestas del modelo generan
+propuestas con citas comprobables para la comparación preliminar y el flujo opcional de acreditación.
+
+Los ejemplos de `backend/api.http` incluyen identificación, revisión,
+acreditación, revocación y consulta de evaluaciones obsoletas.
+
 ---
 
 ## Configuración
@@ -343,7 +383,7 @@ Todas las variables se validan con Zod al arrancar y el proceso falla con un men
 
 **Limitaciones**
 
-- **No lee los documentos del proceso.** Pliegos trabaja con los metadatos y la descripción que SECOP publica como datos abiertos. No analiza los pliegos de condiciones ni sus anexos, así que no extrae requisitos habilitantes.
+- **Acceso documental acotado.** BE-07 indexa metadatos SECOP II y procesa PDFs aportados por el usuario. BE-08 evalúa liquidez sobre cláusulas revisadas y datos acreditados.
 - **La calidad depende de la fuente.** Montos, categorías o departamentos ausentes son frecuentes. Por eso existen los niveles.
 - **Embeddings en español.** `nomic-embed-text` está pensado sobre todo para inglés. Está pendiente comparar un modelo multilingüe contra el conjunto de oro.
 - **La evaluación es acotada.** Tres perfiles de prueba etiquetados por una sola persona: sirve para detectar retrocesos, no como medida absoluta.
@@ -354,7 +394,7 @@ Todas las variables se validan con Zod al arrancar y el proceso falla con un men
 **Hoja de ruta**
 
 - Frontend.
-- Análisis de los documentos de cada proceso, sujeto a revisar el acceso técnico y las condiciones de uso.
+- Ampliar los requisitos evaluables, sujeto a evidencia documental y reglas aprobadas.
 - Selector de categorías UNSPSC con nombres en español.
 - Comparación de modelos de embeddings multilingües.
 - Estado de límites y sesiones compartido entre instancias.

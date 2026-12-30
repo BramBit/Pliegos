@@ -22,7 +22,7 @@
     "check:ollama": "pnpm --dir backend run check:ollama",
     "e2e": "pnpm --dir backend run e2e",
     "admin:create": "pnpm --dir backend run admin:create",
-    "lint": "biome lint --max-diagnostics=none . && pnpm --dir backend run lint:compat ..",
+    "lint": "biome lint --error-on-warnings --max-diagnostics=none . && pnpm --dir backend run lint:compat ..",
     "lint:fix": "biome lint --write --max-diagnostics=none . && pnpm --dir backend run lint:compat ..",
     "format:check": "biome format .",
     "check:arch": "pnpm --dir backend run check:arch",

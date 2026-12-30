@@ -105,6 +105,11 @@
       "**/*.(t|j)s"
     ],
     "coverageDirectory": "../coverage",
+    "coverageThreshold": {
+      "global": {
+        "lines": 90
+      }
+    },
     "testEnvironment": "node",
     "maxWorkers": 1,
     "verbose": true

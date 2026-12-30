@@ -15,6 +15,10 @@ import { ReviewFollowUpUseCase } from '../alert/application/use-cases/review-fol
 import { ScanDeadlinesUseCase } from '../alert/application/use-cases/scan-deadlines.use-case';
 import { ok, err } from '../shared/domain/result';
 import { createSourceUnavailableError } from '../shared/domain/errors';
+import {
+  PIPELINE_RUN_REPOSITORY_PORT,
+  type PipelineRunRepositoryPort,
+} from '../admin/domain/ports/pipeline-run-repository.port';
 
 describe('SchedulerAdapter (Driving Adapter per Technical Design §8)', () => {
   let app: INestApplication;
@@ -219,7 +223,7 @@ describe('SchedulerAdapter (Driving Adapter per Technical Design §8)', () => {
 
       const syncJob = schedulerRegistry.getCronJob(SYNC_OPPORTUNITIES_JOB_NAME);
       // Fire the underlying registered callback directly without waiting hours
-      await (syncJob as any).fireOnTick?.();
+      await syncJob.fireOnTick();
 
       expect(mockSyncOpportunitiesUseCase.execute).toHaveBeenCalled();
     });
@@ -231,7 +235,7 @@ describe('SchedulerAdapter (Driving Adapter per Technical Design §8)', () => {
 
       const reviewJob = schedulerRegistry.getCronJob(REVIEW_FOLLOW_UP_JOB_NAME);
       // Fire the underlying registered callback directly without waiting days
-      await (reviewJob as any).fireOnTick?.();
+      await reviewJob.fireOnTick();
 
       expect(mockReviewFollowUpUseCase.execute).toHaveBeenCalled();
     });
@@ -242,13 +246,31 @@ describe('SchedulerAdapter (Driving Adapter per Technical Design §8)', () => {
       );
 
       const scanJob = schedulerRegistry.getCronJob(SCAN_DEADLINES_JOB_NAME);
-      await (scanJob as any).fireOnTick?.();
+      await scanJob.fireOnTick();
 
       expect(mockScanDeadlinesUseCase.execute).toHaveBeenCalled();
     });
   });
 
   describe('Pipeline runs recording', () => {
+    async function buildAdapter(pipelineRepo: PipelineRunRepositoryPort) {
+      return Test.createTestingModule({
+        providers: [
+          SchedulerAdapter,
+          {
+            provide: SyncOpportunitiesUseCase,
+            useValue: mockSyncOpportunitiesUseCase,
+          },
+          {
+            provide: ReviewFollowUpUseCase,
+            useValue: mockReviewFollowUpUseCase,
+          },
+          { provide: ScanDeadlinesUseCase, useValue: mockScanDeadlinesUseCase },
+          { provide: PIPELINE_RUN_REPOSITORY_PORT, useValue: pipelineRepo },
+        ],
+      }).compile();
+    }
+
     it('records startRun and completeRun for sync opportunities', async () => {
       const mockPipelineRepo = {
         startRun: jest.fn().mockResolvedValue('run-123'),
@@ -257,18 +279,15 @@ describe('SchedulerAdapter (Driving Adapter per Technical Design §8)', () => {
         findRecent: jest.fn().mockResolvedValue([]),
       };
 
-      const adapter = new SchedulerAdapter(
-        mockSyncOpportunitiesUseCase as any,
-        mockReviewFollowUpUseCase as any,
-        mockScanDeadlinesUseCase as any,
-        mockPipelineRepo,
-      );
+      const moduleRef = await buildAdapter(mockPipelineRepo);
+      const adapter = moduleRef.get(SchedulerAdapter);
 
       mockSyncOpportunitiesUseCase.execute.mockResolvedValueOnce(
         ok({ created: 5, updated: 2 }),
       );
 
       await adapter.handleSyncOpportunities();
+      await moduleRef.close();
 
       expect(mockPipelineRepo.startRun).toHaveBeenCalledWith('sync');
       expect(mockPipelineRepo.completeRun).toHaveBeenCalledWith('run-123', {
@@ -285,18 +304,15 @@ describe('SchedulerAdapter (Driving Adapter per Technical Design §8)', () => {
         findRecent: jest.fn().mockResolvedValue([]),
       };
 
-      const adapter = new SchedulerAdapter(
-        mockSyncOpportunitiesUseCase as any,
-        mockReviewFollowUpUseCase as any,
-        mockScanDeadlinesUseCase as any,
-        mockPipelineRepo,
-      );
+      const moduleRef = await buildAdapter(mockPipelineRepo);
+      const adapter = moduleRef.get(SchedulerAdapter);
 
       mockSyncOpportunitiesUseCase.execute.mockRejectedValueOnce(
         new Error('Network failure'),
       );
 
       await adapter.handleSyncOpportunities();
+      await moduleRef.close();
 
       expect(mockPipelineRepo.startRun).toHaveBeenCalledWith('sync');
       expect(mockPipelineRepo.failRun).toHaveBeenCalledWith(

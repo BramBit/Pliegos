@@ -74,8 +74,9 @@ import { RECOMMENDATION_INVALIDATION_NOTIFIER } from './domain/ports/recommendat
     },
     {
       provide: RECOMMENDATION_REPOSITORY_PORT,
-      useFactory: (pool: Pool) => new PostgresRecommendationRepository(pool),
-      inject: [DATABASE_POOL],
+      useFactory: (pool: Pool, embedder: EmbedderPort) =>
+        new PostgresRecommendationRepository(pool, embedder.model),
+      inject: [DATABASE_POOL, EMBEDDER_PORT],
     },
     {
       provide: WATCH_REPOSITORY_PORT,

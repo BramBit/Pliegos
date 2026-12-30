@@ -37,7 +37,6 @@ import {
 import { SyncOpportunitiesUseCase } from './application/use-cases/sync-opportunities.use-case';
 import { SearchOpportunitiesUseCase } from './application/use-cases/search-opportunities.use-case';
 import { GetOpportunityByIdUseCase } from './application/use-cases/get-opportunity-by-id.use-case';
-import { AnalyzeOpportunityJob } from './infrastructure/jobs/analyze-opportunity.job';
 import { OpportunityController } from './infrastructure/controllers/opportunity.controller';
 import { ListOpportunityDocumentsUseCase } from './application/use-cases/list-opportunity-documents.use-case';
 import {
@@ -65,6 +64,16 @@ import {
 import { PostgresDocumentUploadRepository } from './infrastructure/adapters/document/postgres-document-upload.repository';
 import { SandboxedPdfExtractor } from './infrastructure/adapters/document/sandboxed-pdf-extractor';
 import { ProcessOpportunityDocumentJob } from './infrastructure/jobs/process-opportunity-document.job';
+import { EvaluateParticipationRequirement } from './application/use-cases/evaluate-participation-requirement.use-case';
+import { EligibilityEvaluationsController } from './infrastructure/controllers/eligibility-evaluations.controller';
+import { PostgresEligibilityRepository } from './infrastructure/adapters/persistence/postgres-eligibility.repository';
+import { ProposeEligibilityRequirements } from './application/use-cases/propose-eligibility-requirements.use-case';
+import { EligibilityProposalsController } from './infrastructure/controllers/eligibility-proposals.controller';
+import { LocalEligibilityCandidateProposer } from './infrastructure/adapters/identification/local-eligibility-candidate-proposer';
+import { OllamaEligibilityCandidateProposer } from './infrastructure/adapters/identification/ollama-eligibility-candidate-proposer';
+import { ReviewEligibilityEvidence } from './application/use-cases/review-eligibility-evidence.use-case';
+import { EligibilityReviewController } from './infrastructure/controllers/eligibility-review.controller';
+import { PostgresEligibilityReviewRepository } from './infrastructure/adapters/persistence/postgres-eligibility-review.repository';
 import { ENV, Env, isWorkerRole } from '../../config/env';
 
 @Module({
@@ -92,9 +101,54 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
     OpportunityController,
     OpportunityDocumentsController,
     OpportunityDocumentUploadsController,
+    EligibilityEvaluationsController,
+    EligibilityProposalsController,
+    EligibilityReviewController,
   ],
   providers: [
+    {
+      provide: ProposeEligibilityRequirements,
+      inject: [DATABASE_POOL, ENV],
+      useFactory: (pool: Pool, env: Env) => {
+        const repository = new PostgresEligibilityRepository(pool);
+        if (env.NODE_ENV !== 'development' || !env.ELIGIBILITY_LOCAL_OLLAMA) {
+          return new ProposeEligibilityRequirements(
+            repository,
+            new LocalEligibilityCandidateProposer(),
+          );
+        }
+        if (!env.ELIGIBILITY_OLLAMA_CHAT_MODEL) {
+          throw new Error(
+            'ELIGIBILITY_OLLAMA_CHAT_MODEL is required for local assisted identification',
+          );
+        }
+        return new ProposeEligibilityRequirements(
+          repository,
+          new OllamaEligibilityCandidateProposer(
+            env.ELIGIBILITY_OLLAMA_BASE_URL,
+            env.ELIGIBILITY_OLLAMA_CHAT_MODEL,
+            env.ELIGIBILITY_OLLAMA_TIMEOUT_MS,
+          ),
+        );
+      },
+    },
+    {
+      provide: ReviewEligibilityEvidence,
+      inject: [DATABASE_POOL],
+      useFactory: (pool: Pool) =>
+        new ReviewEligibilityEvidence(
+          new PostgresEligibilityReviewRepository(pool),
+        ),
+    },
     DocumentUploadAdmission,
+    {
+      provide: EvaluateParticipationRequirement,
+      inject: [DATABASE_POOL],
+      useFactory: (pool: Pool) =>
+        new EvaluateParticipationRequirement(
+          new PostgresEligibilityRepository(pool),
+        ),
+    },
     PdfMultipartInterceptor,
     {
       provide: DOCUMENT_UPLOAD_REPOSITORY,
@@ -181,7 +235,6 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
           appToken: env.SECOP_APP_TOKEN,
         }),
     },
-    ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),
     {
       provide: SyncOpportunitiesUseCase,
       useFactory: (
@@ -225,7 +278,6 @@ import { ENV, Env, isWorkerRole } from '../../config/env';
   exports: [
     OpportunityPersistenceModule,
     OpportunityAnalysisQueueModule,
-    ...(isWorkerRole() ? [AnalyzeOpportunityJob] : []),
     SyncOpportunitiesUseCase,
     SearchOpportunitiesUseCase,
     GetOpportunityByIdUseCase,

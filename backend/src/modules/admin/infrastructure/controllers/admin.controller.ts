@@ -16,7 +16,6 @@ import {
   ApiParam,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { z } from 'zod';
 import { Roles } from '../../../auth/infrastructure/security/roles.decorator';
 import {
   ZodValidationPipe,

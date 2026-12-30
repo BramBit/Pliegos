@@ -21,7 +21,7 @@ import {
   TEXT_GENERATOR_PORT,
   TextGeneratorPort,
 } from '../../../recommendation/domain/ports/ai-provider.port';
-import { buildSafeSummaryUserMessage } from '../../../recommendation/infrastructure/adapters/ollama/ollama.adapter';
+import { buildSafeSummaryUserMessage } from '../../../recommendation/infrastructure/adapters/summary-prompt';
 import {
   SEARCH_INDEX_PORT,
   SearchIndexPort,
@@ -139,7 +139,7 @@ export class AnalyzeOpportunityJob extends WorkerHost {
         `AnalyzeOpportunityJob: Starting analysis for Opportunity ${opportunityId}...`,
       );
 
-      let summary = '';
+      let summary: string | null = null;
       let summaryStatus: SummaryStatus = 'unavailable';
 
       if (shouldSummarize) {
@@ -159,10 +159,9 @@ export class AnalyzeOpportunityJob extends WorkerHost {
             summary = rawSummary;
             summaryStatus = 'ready';
           } else {
-            summary = (opportunity.description ?? '').slice(
-              0,
-              FALLBACK_DESCRIPTION_CHARS,
-            );
+            summary =
+              opportunity.description?.slice(0, FALLBACK_DESCRIPTION_CHARS) ||
+              null;
             summaryStatus = 'fallback';
           }
         } catch (error) {
@@ -170,17 +169,16 @@ export class AnalyzeOpportunityJob extends WorkerHost {
           this.logger.warn(
             `AnalyzeOpportunityJob: LLM summarize failed for Opportunity ${opportunityId} (${msg}); using fallback.`,
           );
-          summary = (opportunity.description ?? '').slice(
-            0,
-            FALLBACK_DESCRIPTION_CHARS,
-          );
+          summary =
+            opportunity.description?.slice(0, FALLBACK_DESCRIPTION_CHARS) ||
+            null;
           summaryStatus = 'fallback';
         }
       } else if (
         opportunity.analysis?.contentHash === contentHash &&
         opportunity.analysis.summaryStatus
       ) {
-        summary = opportunity.analysis.summary;
+        summary = opportunity.analysis.summary || null;
         summaryStatus = opportunity.analysis.summaryStatus;
       }
 

@@ -156,7 +156,8 @@ describe('Profile Entity & Value Objects', () => {
         id: asProfileId(''),
         ownerId: asUserId(''),
         sector: '',
-        preferences: null as any,
+        // Exercise a missing value supplied by an untyped caller.
+        preferences: null!,
       });
 
       expect(invalid.ok).toBe(false);

@@ -6,16 +6,27 @@ integración del PR con su base. GitHub cancela ejecuciones anteriores de la mis
 referencia. Los jobs de calidad y contenedor son los checks propuestos para
 protección de ramas.
 
-| Check                     | Controles bloqueantes                                                                                                                                                                                         | Evidencia                                                                                                                                             |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Backend quality gates     | Instalación congelada de workspace con pnpm, formato, lint y pruebas de compatibilidad de Biome, TypeScript, build, arquitectura sin supresiones, migraciones, Jest y auditoría de dependencias de producción | Grafo de arquitectura, historial y esquemas PostgreSQL, resultado Jest, OpenAPI de la ejecución, resumen y LCOV de cobertura, informe de dependencias |
-| Backend container and OCR | Build de la imagen, ejecución con usuario `node`, API y worker, OCR en español, deduplicación, reinicio, recuperación de un lease abandonado y timeout parcial                                                | ID de la imagen y logs de build y OCR                                                                                                                 |
+| Check                     | Controles bloqueantes                                                                                                                                                                                      | Evidencia                                                                                                                                             |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend quality gates     | Instalación congelada de workspace con pnpm, formato, lint y pruebas de compatibilidad de Biome, TypeScript, build, arquitectura sin supresiones, migraciones, Jest, cobertura y auditoría de dependencias | Grafo de arquitectura, historial y esquemas PostgreSQL, resultado Jest, OpenAPI de la ejecución, resumen y LCOV de cobertura, informe de dependencias |
+| Backend container and OCR | Build de la imagen, ejecución con usuario `node`, roles `api`, `worker` y `all`, OCR en español, deduplicación, reinicio, recuperación de un lease abandonado y timeout parcial                            | ID de la imagen y logs de build y OCR                                                                                                                 |
 
 El job de calidad ejecuta una sola vez el descubrimiento completo de Jest con
-cobertura. Usa PostgreSQL con pgvector y Redis efímeros. Las pruebas E2E de API
+cobertura. Jest exige al menos 90 % de líneas globales, un mínimo basado en la
+medición de 91,71 % del CI original de ENG-06. El resumen conserva además ramas,
+funciones y sentencias. Usa PostgreSQL con pgvector y Redis efímeros. Las pruebas E2E de API
 usan dobles para SECOP, envío de notificaciones y proveedores IA. El recorrido de
-OCR levanta su propia red interna para comprobar el flujo de PDF sin acceso a
-servicios externos. Los artefactos se conservan durante 14 días.
+OCR levanta su propia red interna con imágenes de servicios fijadas por digest.
+Comprueba la salud y las conexiones de `api` y `all`, y el procesamiento de
+cola de `worker`. La prueba del rol `all` comprueba el aislamiento de
+elegibilidad y usa una configuración Gemini sintética sin acceso a servicios
+externos. Los artefactos se conservan durante 14 días.
+
+El build fija la imagen base por digest, usa el lockfile congelado en ambas
+instalaciones de pnpm y fija las versiones de las herramientas PDF/OCR.
+El job conserva el ID y el log de la imagen construida. Los repositorios de
+Alpine usados por `apk` pueden cambiar entre builds, por lo que estos controles
+no acreditan igualdad de imagen bit a bit en fechas distintas.
 
 El control de migraciones compara los archivos de la revisión con el commit de
 base, exige conservar el orden y reproduce la actualización en una segunda base.
@@ -28,10 +39,14 @@ revisa el diff e inclúyelo con el cambio de contrato.
 
 Los jobs cuentan con credenciales de servicio efímeras, permisos de lectura y
 acciones fijadas por SHA. El caché almacena el repositorio de paquetes de pnpm y
-se invalida con el lockfile. El audit bloquea hallazgos de severidad alta o
-crítica y falla si el registro no responde correctamente. Las anulaciones
-acotadas para dependencias transitivas se pueden retirar cuando las versiones
-de Express y NestJS incorporen las versiones corregidas.
+se invalida con el lockfile. Se publican los informes completos de dependencias de producción y del workspace.
+El audit bloquea hallazgos moderados o superiores en producción, y altos o
+críticos en el workspace. Un informe inválido o un error del registro también
+falla el job. Los avisos moderados de `glob` y `minimatch` quedan visibles en
+el informe del workspace. Afectan herramientas de pruebas y cobertura y las
+versiones corregidas requieren nuevas versiones mayores fuera de sus rangos.
+Las anulaciones acotadas se pueden retirar cuando sus paquetes ascendentes
+incorporen las versiones corregidas.
 
 ## Propuesta de CD en AWS
 

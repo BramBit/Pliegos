@@ -18,12 +18,7 @@ import { RegisterFeedbackUseCase } from '../src/modules/recommendation/applicati
 import { ReviewFollowUpUseCase } from '../src/modules/alert/application/use-cases/review-follow-up.use-case';
 import { MatchingService } from '../src/modules/recommendation/domain/services/matching.service';
 
-import {
-  asUserId,
-  asProfileId,
-  asOpportunityId,
-  asAlertId,
-} from '../src/modules/shared/domain/typed-id';
+import { asUserId, asAlertId } from '../src/modules/shared/domain/typed-id';
 import { withOpportunityAnalysis } from '../src/modules/opportunity/domain/entities/opportunity.entity';
 
 const DATABASE_URL =
@@ -32,6 +27,10 @@ const DATABASE_URL =
   'postgres://postgres:postgres@localhost:5433/pliegos_test';
 
 async function main() {
+  if (process.env.NODE_ENV && process.env.NODE_ENV !== 'development') {
+    throw new Error('This Ollama script is available in development only');
+  }
+
   console.log(
     '╔═══════════════════════════════════════════════════════════════════╗',
   );

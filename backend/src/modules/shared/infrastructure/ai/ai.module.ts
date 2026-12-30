@@ -1,62 +1,51 @@
 import { Module, Global } from '@nestjs/common';
 import {
   EMBEDDER_PORT,
+  EmbedderPort,
   TEXT_GENERATOR_PORT,
+  TextGeneratorPort,
 } from '../../../recommendation/domain/ports/ai-provider.port';
-import { OllamaAdapter } from '../../../recommendation/infrastructure/adapters/ollama/ollama.adapter';
 import { AiMetricsService } from './ai-metrics.service';
 import {
   MeasuredEmbedder,
   MeasuredTextGenerator,
 } from './measured-ai.decorator';
 import { ENV, Env } from '../../../../config/env';
+import { createAiAdapter } from './ai-provider.factory';
+
+const AI_ADAPTER = Symbol('AI_ADAPTER');
 
 @Global()
 @Module({
   providers: [
     AiMetricsService,
     {
-      provide: OllamaAdapter,
+      provide: AI_ADAPTER,
       inject: [ENV],
-      useFactory: (env: Env) => {
-        return new OllamaAdapter({
-          baseUrl: env.OLLAMA_BASE_URL,
-          embedModel: env.OLLAMA_EMBED_MODEL,
-          chatModel: env.OLLAMA_CHAT_MODEL,
-          embedTimeoutMs: env.OLLAMA_EMBED_TIMEOUT_MS,
-          chatTimeoutMs: env.OLLAMA_CHAT_TIMEOUT_MS,
-        });
-      },
+      useFactory: (env: Env) => createAiAdapter(env.ai),
     },
     {
       provide: EMBEDDER_PORT,
-      useFactory: (adapter: OllamaAdapter, metrics: AiMetricsService) => {
-        return new MeasuredEmbedder(adapter, metrics, 'embedding');
-      },
-      inject: [OllamaAdapter, AiMetricsService],
+      useFactory: (adapter: EmbedderPort, metrics: AiMetricsService) =>
+        new MeasuredEmbedder(adapter, metrics, 'embedding'),
+      inject: [AI_ADAPTER, AiMetricsService],
     },
     {
       provide: TEXT_GENERATOR_PORT,
       useFactory: (
-        adapter: OllamaAdapter,
+        adapter: TextGeneratorPort,
         metrics: AiMetricsService,
         env: Env,
-      ) => {
-        return new MeasuredTextGenerator(
+      ) =>
+        new MeasuredTextGenerator(
           adapter,
           metrics,
           'summarization',
-          env.OLLAMA_CHAT_MODEL,
-        );
-      },
-      inject: [OllamaAdapter, AiMetricsService, ENV],
+          env.ai.provider === 'disabled' ? 'disabled' : env.ai.chatModel,
+        ),
+      inject: [AI_ADAPTER, AiMetricsService, ENV],
     },
   ],
-  exports: [
-    EMBEDDER_PORT,
-    TEXT_GENERATOR_PORT,
-    AiMetricsService,
-    OllamaAdapter,
-  ],
+  exports: [EMBEDDER_PORT, TEXT_GENERATOR_PORT, AiMetricsService],
 })
 export class AiModule {}

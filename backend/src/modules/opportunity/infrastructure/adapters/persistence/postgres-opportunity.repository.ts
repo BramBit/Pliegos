@@ -65,7 +65,10 @@ const storedDate = z
   .transform((value) => new Date(value))
   .pipe(z.date());
 const storedAnalysis = z.looseObject({
-  summary: z.string(),
+  summary: z
+    .string()
+    .nullish()
+    .transform((summary) => summary || null),
   summaryStatus: z
     .enum(['pending', 'ready', 'fallback', 'unavailable'])
     .optional(),

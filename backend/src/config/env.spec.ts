@@ -25,8 +25,11 @@ describe('loadEnv', () => {
     expect(env.SECOP_PAGE_SIZE).toBe(1000);
     expect(env.SECOP_SYNC_MAX_RECORDS).toBe(5000);
     expect(env.SECOP_SYNC_WINDOW_DAYS).toBe(14);
-    expect(env.OLLAMA_EMBED_TIMEOUT_MS).toBe(30000);
-    expect(env.OLLAMA_CHAT_TIMEOUT_MS).toBe(120000);
+    expect(env.ai).toMatchObject({
+      provider: 'ollama',
+      embedTimeoutMs: 30000,
+      chatTimeoutMs: 120000,
+    });
     expect(env.ANALYSIS_CONCURRENCY).toBe(2);
     expect(env.SEMANTIC_COSINE_LOW).toBe(0.4);
     expect(env.SEMANTIC_COSINE_HIGH).toBe(0.75);
@@ -42,6 +45,52 @@ describe('loadEnv', () => {
     expect(env.SCAN_DEADLINES_CRON).toBe('30 07 * * *');
     expect(env.RECOMMEND_DEADLINE_ALERTS).toBe(false);
     expect(env.TRUSTED_PROXY_IPS).toEqual([]);
+  });
+
+  it('selects Gemini with explicit models in production without Ollama settings', () => {
+    const {
+      OLLAMA_BASE_URL: _url,
+      OLLAMA_EMBED_MODEL: _embed,
+      OLLAMA_CHAT_MODEL: _chat,
+      ...base
+    } = validEnv;
+    const env = loadEnv({
+      ...base,
+      NODE_ENV: 'production',
+      GEMINI_API_KEY: 'fixture-key',
+      GEMINI_EMBED_MODEL: 'fixture-embedding',
+      GEMINI_EMBEDDING_REVISION: 'v1',
+      GEMINI_CHAT_MODEL: 'fixture-chat',
+    });
+    expect(env.ai).toMatchObject({
+      provider: 'gemini',
+      embedModel: 'fixture-embedding',
+      embeddingRevision: 'v1',
+      chatModel: 'fixture-chat',
+      embedTimeoutMs: 10000,
+      chatTimeoutMs: 30000,
+    });
+  });
+
+  it('requires a Gemini key and explicit models and revisions in production', () => {
+    expect(() => loadEnv({ ...validEnv, NODE_ENV: 'production' })).toThrow(
+      /GEMINI_API_KEY[\s\S]*GEMINI_EMBED_MODEL[\s\S]*GEMINI_EMBEDDING_REVISION[\s\S]*GEMINI_CHAT_MODEL/,
+    );
+  });
+
+  it.each(['ollama', 'disabled'])('rejects %s in production', (AI_PROVIDER) => {
+    expect(() =>
+      loadEnv({ ...validEnv, NODE_ENV: 'production', AI_PROVIDER }),
+    ).toThrow(/AI_PROVIDER: must use gemini/);
+  });
+
+  it('prevents external AI calls in test mode', () => {
+    expect(loadEnv({ ...validEnv, NODE_ENV: 'test' }).ai).toEqual({
+      provider: 'disabled',
+    });
+    expect(() =>
+      loadEnv({ ...validEnv, NODE_ENV: 'test', AI_PROVIDER: 'gemini' }),
+    ).toThrow(/AI_PROVIDER: must use disabled/);
   });
 
   it('accepts an explicit list of trusted IPv4 and IPv6 addresses', () => {

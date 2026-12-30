@@ -34,8 +34,7 @@ export class GracefulShutdownService implements BeforeApplicationShutdown {
     // 1. Close PostgreSQL pool
     this.logger.log('Closing PostgreSQL pool...');
     try {
-      const p = this.pool as any;
-      if (p && !p.ending && !p.ended) {
+      if (this.pool && !this.pool.ending && !this.pool.ended) {
         await this.pool.end();
       }
       this.logger.log('PostgreSQL pool closed.');

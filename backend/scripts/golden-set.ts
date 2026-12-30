@@ -83,6 +83,10 @@ const cop = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`;
 const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
 
 async function main() {
+  if (process.env.NODE_ENV && process.env.NODE_ENV !== 'development') {
+    throw new Error('This Ollama script is available in development only');
+  }
+
   const pool = new Pool({ connectionString: DATABASE_URL });
   try {
     const repo = new PostgresOpportunityRepository(pool);
