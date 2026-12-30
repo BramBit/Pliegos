@@ -29,9 +29,9 @@ function errorOutput(
     return undefined;
   }
 
-  return (error as Partial<Record<typeof key, Buffer | string>>)[key]
-    ?.toString()
-    ?.trim();
+  const value: unknown = Reflect.get(error, key);
+  if (typeof value === 'string') return value.trim();
+  return Buffer.isBuffer(value) ? value.toString().trim() : undefined;
 }
 
 function errorMessage(error: unknown): string | undefined {

@@ -15,15 +15,12 @@ import {
   asProfileId,
 } from '../../../../shared/domain/typed-id';
 import { Opportunity } from '../../../../opportunity/domain/entities/opportunity.entity';
-import {
-  OpportunityStatus,
-  SummaryStatus,
-} from '../../../../opportunity/domain/value-objects/opportunity.value-objects';
+import { OpportunityStatus } from '../../../../opportunity/domain/value-objects/opportunity.value-objects';
 
-import type {
-  RelatedOpportunityRow,
-  StoredOpportunityAnalysis,
-  StoredOpportunityChange,
+import {
+  readRelatedOpportunityAnalysis,
+  type RelatedOpportunityRow,
+  type StoredOpportunityChange,
 } from './related-opportunity-row';
 
 interface WatchedRow extends RelatedOpportunityRow {
@@ -227,10 +224,6 @@ export class PostgresWatchRepository implements WatchRepositoryPort {
   }
 
   private mapRowToOpportunity(row: WatchedRow): Opportunity {
-    const analysisRaw: StoredOpportunityAnalysis | null =
-      typeof row.analysis === 'string'
-        ? JSON.parse(row.analysis)
-        : row.analysis;
     const changeHistoryRaw: StoredOpportunityChange[] | null =
       typeof row.change_history === 'string'
         ? JSON.parse(row.change_history)
@@ -271,22 +264,7 @@ export class PostgresWatchRepository implements WatchRepositoryPort {
         humanReference: row.source_human_reference,
         originalUrl: row.source_original_url,
       },
-      analysis: analysisRaw
-        ? {
-            // Existing joined reads expose a null summary for legacy rows.
-            summary: (analysisRaw.summary ?? null) as NonNullable<
-              Opportunity['analysis']
-            >['summary'],
-            summaryStatus: (analysisRaw.summaryStatus ??
-              (analysisRaw.summary ? 'ready' : 'unavailable')) as SummaryStatus,
-            requirements: Array.isArray(analysisRaw.requirements)
-              ? analysisRaw.requirements
-              : [],
-            embeddingGeneratedAt: analysisRaw.embeddingGeneratedAt
-              ? new Date(analysisRaw.embeddingGeneratedAt)
-              : null,
-          }
-        : null,
+      analysis: readRelatedOpportunityAnalysis(row.analysis),
       changeHistory: Array.isArray(changeHistoryRaw)
         ? changeHistoryRaw.map((ch) => ({
             field: ch.field,

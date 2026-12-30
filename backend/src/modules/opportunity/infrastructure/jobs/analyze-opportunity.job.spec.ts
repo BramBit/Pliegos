@@ -304,6 +304,21 @@ describe('BullMQ Analysis Queue & Job Processing', () => {
       expect(storedOpportunity?.analysis?.summaryStatus).toBe('fallback');
     });
 
+    it('persists no text when summarization fails and the fallback description is absent', async () => {
+      storedOpportunity = { ...sampleOpportunity, description: '' };
+      mockTextGenerator.summarize.mockResolvedValueOnce('   ');
+      await processor.process({
+        id: 'job-fallback-without-description',
+        data: { opportunityId: sampleOpportunity.id, summarize: true },
+      });
+
+      expect(storedOpportunity?.analysis).toMatchObject({
+        summary: null,
+        summaryStatus: 'fallback',
+      });
+      expect(embedder.calls).toBe(1);
+    });
+
     it('embed-only job (summarize: false, from sync) indexes embedding without calling the LLM and upgrades cleanly when summarize: true runs later', async () => {
       // 1. Run from sync (summarize: false)
       await processor.process({
@@ -313,7 +328,7 @@ describe('BullMQ Analysis Queue & Job Processing', () => {
 
       expect(mockTextGenerator.summarize).not.toHaveBeenCalled();
       expect(embedder.calls).toBe(1);
-      expect(storedOpportunity?.analysis?.summary).toBe('');
+      expect(storedOpportunity?.analysis?.summary).toBeNull();
       expect(storedOpportunity?.analysis?.summaryStatus).toBe('unavailable');
       expect(storedOpportunity?.analysis?.requirements).toEqual([]);
 

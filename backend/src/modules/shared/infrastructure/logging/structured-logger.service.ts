@@ -60,8 +60,12 @@ export class StructuredLoggerService implements LoggerService {
         optionalParams.length >= 2
       ) {
         stack = optionalParams[0];
-        // The Nest error overload supplies stack followed by context.
-        context = optionalParams[1] as string | undefined;
+        const stackContext = optionalParams[1];
+        if (typeof stackContext === 'string') {
+          context = stackContext;
+        } else {
+          data = stackContext;
+        }
       } else {
         data = optionalParams.length === 1 ? optionalParams[0] : optionalParams;
       }

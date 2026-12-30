@@ -5,10 +5,7 @@ import { requireTestDatabaseUrl } from '../modules/shared/testing/test-database-
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { getStorageToken, ThrottlerStorageService } from '@nestjs/throttler';
-import supertest from 'supertest';
-const request =
-  (supertest as typeof supertest & { default?: typeof supertest }).default ||
-  supertest;
+import request from 'supertest';
 import { Pool } from 'pg';
 import { AppModule } from '../app.module';
 import { setupSwaggerAndScalar } from '../setup-swagger';

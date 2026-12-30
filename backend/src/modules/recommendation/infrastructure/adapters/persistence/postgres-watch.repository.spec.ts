@@ -71,6 +71,43 @@ describe('PostgresWatchRepository & Summary (Real Test Database)', () => {
     expect(pagedAfter.items[0].opportunity.id).toBe(oppId2);
   });
 
+  it.each([{ summary: null }, {}])(
+    'reads missing summary text consistently from watch and recommendation joins (%p)',
+    async (storedSummary) => {
+      const profileId = asProfileId('prof-watch-1');
+      const opportunityId = asOpportunityId('opp-watch-1');
+      await pool.query('UPDATE opportunities SET analysis = $2 WHERE id = $1', [
+        opportunityId,
+        JSON.stringify({ ...storedSummary, requirements: null }),
+      ]);
+      await watchRepo.addWatch(profileId, opportunityId);
+      await recRepo.save({
+        id: asRecommendationId('rec-watch-no-summary'),
+        profileId,
+        opportunityId,
+        score: 0.85,
+        explanation: {
+          summary: 'Match without an analysis summary',
+          matchedFactors: [],
+        },
+        feedback: null,
+      });
+
+      const watches = await watchRepo.findWatchedPaged(profileId, 1, 10);
+      const recommendations = await recRepo.findFeed(profileId, {
+        state: 'all',
+      });
+      const analysis = {
+        summary: null,
+        summaryStatus: 'unavailable',
+        requirements: [],
+        embeddingGeneratedAt: null,
+      };
+      expect(watches.items[0]?.opportunity.analysis).toEqual(analysis);
+      expect(recommendations.items[0]?.opportunity.analysis).toEqual(analysis);
+    },
+  );
+
   it('computes profile summary counts (newRecommendations, watching, closingSoon, unreadAlerts)', async () => {
     const profileId = asProfileId('prof-watch-1');
     const opp1 = asOpportunityId('opp-watch-1');

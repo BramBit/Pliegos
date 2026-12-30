@@ -68,31 +68,63 @@ describe('GetOpportunityByIdUseCase', () => {
     expect(mockQueue.enqueueAnalysis).not.toHaveBeenCalled();
   });
 
-  it('enqueues { summarize: true } and returns summaryStatus = "pending" when no summary exists', async () => {
+  it.each([null, ''])(
+    'enqueues summarization and returns a pending null summary for %p',
+    async (summary) => {
+      storedOpportunity = {
+        ...baseOpportunity,
+        analysis: {
+          summary,
+          summaryStatus: 'unavailable',
+          requirements: [],
+          embeddingGeneratedAt: new Date('2026-10-02T00:00:00.000Z'),
+          contentHash: 'abc123',
+        },
+      };
+
+      const result = await useCase.execute({
+        opportunityId: baseOpportunity.id,
+      });
+
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.value.summaryStatus).toBe('pending');
+        expect(result.value.opportunity.analysis).toMatchObject({
+          summary: null,
+          summaryStatus: 'pending',
+          contentHash: 'abc123',
+          embeddingGeneratedAt: new Date('2026-10-02T00:00:00.000Z'),
+        });
+      }
+      expect(mockQueue.enqueueAnalysis).toHaveBeenCalledTimes(1);
+      expect(mockQueue.enqueueAnalysis).toHaveBeenCalledWith(
+        baseOpportunity.id,
+        {
+          summarize: true,
+        },
+      );
+    },
+  );
+
+  it('preserves a terminal fallback without text or another queue request', async () => {
     storedOpportunity = {
       ...baseOpportunity,
       analysis: {
-        summary: '',
-        summaryStatus: 'unavailable',
+        summary: null,
+        summaryStatus: 'fallback',
         requirements: [],
-        embeddingGeneratedAt: new Date('2026-10-02T00:00:00.000Z'),
-        contentHash: 'abc123',
+        embeddingGeneratedAt: null,
       },
     };
-
-    const result = await useCase.execute({
-      opportunityId: baseOpportunity.id,
+    const result = await useCase.execute({ opportunityId: baseOpportunity.id });
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        summaryStatus: 'fallback',
+        opportunity: { analysis: { summary: null, summaryStatus: 'fallback' } },
+      },
     });
-
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.value.summaryStatus).toBe('pending');
-      expect(result.value.opportunity.analysis?.summaryStatus).toBe('pending');
-    }
-    expect(mockQueue.enqueueAnalysis).toHaveBeenCalledTimes(1);
-    expect(mockQueue.enqueueAnalysis).toHaveBeenCalledWith(baseOpportunity.id, {
-      summarize: true,
-    });
+    expect(mockQueue.enqueueAnalysis).not.toHaveBeenCalled();
   });
 
   it('returns existing summaryStatus ("ready" or "fallback") without enqueueing a job when summary already exists', async () => {

@@ -320,6 +320,28 @@ describe('HTTP Contract: RequestIdMiddleware, GlobalExceptionFilter & Response D
       expect(detailDto.changeHistory[0].material).toBe(true);
     });
 
+    it('keeps null summary text and the explicit fallback status in both detail properties', () => {
+      const detail = toOpportunityDetailDto(
+        {
+          ...sampleOpp,
+          analysis: {
+            summary: null,
+            summaryStatus: 'fallback',
+            requirements: [],
+            embeddingGeneratedAt: null,
+          },
+        },
+        undefined,
+        now,
+      );
+
+      expect(detail).toMatchObject({
+        summary: null,
+        summaryStatus: 'fallback',
+        analysis: { summary: null, summaryStatus: 'fallback' },
+      });
+    });
+
     it('maps Recommendation, Profile, and Alert DTOs with embedded OpportunitySummary and explicit nulls', () => {
       const rec: Recommendation = {
         id: asRecommendationId('rec-dto-1'),
