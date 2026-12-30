@@ -5,8 +5,10 @@ export const ZERO_EXCEPTION =
 
 const POSSIBLE_ZERO_EXCEPTION =
   /\bpasivos?\s+corrientes?\b[^.!?;]{0,36}\b(?:cero\b|0(?:[,.]0+)?(?!\w|[,.]\d))/u;
-const QUALIFIED_ANTECEDENT =
-  /\b(?:no|nunca|tampoco|sin|salvo|excepto|prohibid[oa]s?|rechaz\w*|descalific\w*|exclu\w*|errone[oa]s?|hipotesis)\b/u;
+const ABSENT_LIABILITIES =
+  /\b(?:no\s+(?:hay|haya|existe[n]?|exista[n]?|(?:se\s+)?registra[n]?|(?:se\s+)?registre[n]?)\s+(?:(?:el|los)\s+)?|sin\s+)pasivos?\s+corrientes?\b/u;
+const STANDALONE_ANTECEDENT =
+  /^(?:(?:si|cuando|en caso de que|en los casos en que|siempre que)(?: (?:el|los))?|el|los)?$/u;
 
 const SUBJECT =
   /(?:(?:el|la|los|las) (?:proponentes?|oferentes?|empresas?|entidad(?:es)?)\s+)?/
@@ -53,12 +55,19 @@ export function classifyZeroLiabilityClause(
       .normalize('NFD')
       .replace(/\p{M}/gu, '')
       .toLowerCase()
+      // An extracted table can place a bare zero clause on the line below a
+      // complete numeric threshold. Other line breaks can be soft wraps.
+      .replace(
+        /((?:mayor\s+o\s+igual\s+a|>=|≥)\s*\d+(?:[,.]\d+)?)[ \t]*\r?\n/gu,
+        '$1. ',
+      )
       .replace(/\s+/gu, ' ');
     // A semicolon can separate an ostensibly favorable result from its
     // qualification. Keep those clauses together and abstain on that context.
     const sentences = text.split(/[.!?](?:\s+|$)/u);
     for (const [index, sentence] of sentences.entries()) {
-      const condition = ZERO_EXCEPTION.exec(sentence);
+      const zero = ZERO_EXCEPTION.exec(sentence);
+      const condition = zero ?? ABSENT_LIABILITIES.exec(sentence);
       if (!condition) {
         if (POSSIBLE_ZERO_EXCEPTION.test(sentence))
           classifications.add('ambiguous');
@@ -73,9 +82,9 @@ export function classifyZeroLiabilityClause(
         /^(?:sin embargo|no obstante|pero|salvo|excepto|siempre que|a condicion de)\b/u.test(
           sentences[index + 1]?.trim() ?? '',
         );
-      if (QUALIFIED_ANTECEDENT.test(antecedent) || followingQualification) {
+      if (!STANDALONE_ANTECEDENT.test(antecedent) || followingQualification) {
         classifications.add('ambiguous');
-      } else if (AFFIRMATIVE.test(consequence)) {
+      } else if (zero && AFFIRMATIVE.test(consequence)) {
         classifications.add('affirmative');
       } else if (NEGATIVE.test(consequence)) {
         classifications.add('negative');

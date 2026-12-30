@@ -41,7 +41,8 @@ const secret = 'synthetic-eligibility-test-secret-with-32-characters';
 // not a copy of the official original, and carries no official index association.
 const periodQuote = 'último año fiscal que se refleje en el RUP';
 const clause = 'mayor o igual a 1,00';
-const exception = 'pasivo corriente sea cero (0), cumplirán con el indicador';
+const exception =
+  'Cuando el pasivo corriente sea cero (0), los proponentes cumplirán con el indicador.';
 const factQuote = 'RUP sintético de la empresa de prueba';
 const supersession = 'La revisión sintética r2 sustituye a r1.';
 const ruleText = [periodQuote, clause, exception, supersession].join('\n');

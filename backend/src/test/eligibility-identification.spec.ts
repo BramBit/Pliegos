@@ -131,6 +131,10 @@ describe('ProposeEligibilityRequirements', () => {
       'Se rectifican los requisitos financieros.',
       'Se rectifican los requisitos financieros',
     ],
+    [
+      'La regla financiera queda ajustada a las condiciones del nuevo cronograma.',
+      'La regla financiera queda ajustada',
+    ],
   ])(
     'retains an anchored amendment signal even when identification returns no draft: %s',
     async (content, quote) => {
@@ -311,6 +315,36 @@ describe('ProposeEligibilityRequirements', () => {
     [
       'Queda prohibido considerar que si el pasivo corriente es cero, el proponente cumple.',
       'ambiguous',
+      'unresolved',
+      'undetermined',
+    ],
+    [
+      'Es falso que si el pasivo corriente es cero, el proponente cumple.',
+      'ambiguous',
+      'unresolved',
+      'undetermined',
+    ],
+    [
+      'Se niega que si el pasivo corriente es cero, el proponente cumple.',
+      'ambiguous',
+      'unresolved',
+      'undetermined',
+    ],
+    [
+      'Solo si el pasivo corriente es cero, el proponente cumple.',
+      'ambiguous',
+      'unresolved',
+      'undetermined',
+    ],
+    [
+      'Cuando no exista pasivo corriente, el proponente no cumple.',
+      'negative',
+      'none',
+      'undetermined',
+    ],
+    [
+      'Si el pasivo corriente es cero, cumple. Cuando no exista pasivo corriente, el proponente no cumple.',
+      'contradictory',
       'unresolved',
       'undetermined',
     ],

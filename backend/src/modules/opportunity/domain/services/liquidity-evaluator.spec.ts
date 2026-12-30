@@ -290,28 +290,34 @@ describe('evaluateLiquidity', () => {
     });
   });
 
-  it('does not reuse a stored affirmative rule when another extracted page contradicts it', () => {
-    const { input } = superfinanciera([
-      verifiedFact(null, { currentLiabilitiesCop: '0' }),
-    ]);
-    const originalPage = input.pages[1];
-    expect(
-      evaluateLiquidity({
-        ...input,
-        pages: [
-          ...input.pages,
-          {
-            ...originalPage,
-            page: 47,
-            text: 'Si el pasivo corriente es cero, el proponente no cumple.',
-          },
-        ],
-      }),
-    ).toMatchObject({
-      outcome: 'no evaluable',
-      reasons: ['ZERO_LIABILITY_RULE_UNRESOLVED'],
-    });
-  });
+  it.each([
+    'Si el pasivo corriente es cero, el proponente no cumple.',
+    'Cuando no exista pasivo corriente, el proponente no cumple.',
+  ])(
+    'does not reuse a stored affirmative rule when another extracted page says %s',
+    (text) => {
+      const { input } = superfinanciera([
+        verifiedFact(null, { currentLiabilitiesCop: '0' }),
+      ]);
+      const originalPage = input.pages[1];
+      expect(
+        evaluateLiquidity({
+          ...input,
+          pages: [
+            ...input.pages,
+            {
+              ...originalPage,
+              page: 47,
+              text,
+            },
+          ],
+        }),
+      ).toMatchObject({
+        outcome: 'no evaluable',
+        reasons: ['ZERO_LIABILITY_RULE_UNRESOLVED'],
+      });
+    },
+  );
 
   it('abstains on zero liabilities without a resolved exception', () => {
     const { input } = sena(verifiedFact(null, { currentLiabilitiesCop: '0' }));
