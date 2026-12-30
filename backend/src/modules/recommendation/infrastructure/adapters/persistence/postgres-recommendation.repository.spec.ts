@@ -186,6 +186,54 @@ describe('PostgresRecommendationRepository (Real Test Database)', () => {
     expect(latestRun?.finishedAt).toEqual(finishedAt);
   });
 
+  it('stores Gemini cache entries by revision without replacing the Ollama vector', async () => {
+    const profileId = asProfileId('prof-rec-1');
+    const embedding = Array.from({ length: 768 }, () => 0.02);
+    const oldModel = 'nomic-embed-text';
+    const firstModel = 'gemini:fixture:v1:768';
+    const secondModel = 'gemini:fixture:v2:768';
+    const first = new PostgresRecommendationRepository(pool, firstModel);
+    const second = new PostgresRecommendationRepository(pool, secondModel);
+
+    await repo.saveProfileEmbedding({
+      profileId,
+      embedding,
+      textHash: 'local',
+      embeddingModel: oldModel,
+    });
+    await first.saveProfileEmbedding({
+      profileId,
+      embedding,
+      textHash: 'initial',
+      embeddingModel: firstModel,
+    });
+    await first.saveProfileEmbedding({
+      profileId,
+      embedding,
+      textHash: 'updated',
+      embeddingModel: firstModel,
+    });
+    await second.saveProfileEmbedding({
+      profileId,
+      embedding,
+      textHash: 'different',
+      embeddingModel: secondModel,
+    });
+
+    await expect(repo.getProfileEmbedding(profileId)).resolves.toMatchObject({
+      embeddingModel: oldModel,
+      textHash: 'local',
+    });
+    await expect(first.getProfileEmbedding(profileId)).resolves.toMatchObject({
+      embeddingModel: firstModel,
+      textHash: 'updated',
+    });
+    await expect(second.getProfileEmbedding(profileId)).resolves.toMatchObject({
+      embeddingModel: secondModel,
+      textHash: 'different',
+    });
+  });
+
   it('updates feedback on an existing recommendation', async () => {
     const rec: Recommendation = {
       id: asRecommendationId('rec-fb'),

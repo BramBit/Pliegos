@@ -79,6 +79,116 @@ describe('runMigrations (integration, real Postgres)', () => {
     expect(recorded.rowCount).toBe(0);
   });
 
+  it('applies 022 after eligibility migrations without replacing legacy vectors or facts', async () => {
+    const upgradeName = `${scratchName}_vectors`;
+    await adminPool.query(`CREATE DATABASE ${upgradeName}`);
+    const upgradeUrl = new URL(baseUrl);
+    upgradeUrl.pathname = `/${upgradeName}`;
+    const upgradePool = new Pool({ connectionString: upgradeUrl.toString() });
+    const migrationDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'pliegos-vectors-'),
+    );
+    const geminiMigration = '022_gemini_vectors.sql';
+
+    try {
+      for (const file of fs.readdirSync(MIGRATIONS_DIR)) {
+        if (!file.endsWith('.sql') || file >= geminiMigration) continue;
+        fs.copyFileSync(
+          path.join(MIGRATIONS_DIR, file),
+          path.join(migrationDir, file),
+        );
+      }
+      const before = await runMigrations(upgradePool, migrationDir);
+      expect(before.applied.slice(-2)).toEqual([
+        '020_eligibility_assessments.sql',
+        '021_eligibility_review.sql',
+      ]);
+
+      await upgradePool.query(`
+        INSERT INTO users (id, email, password_hash)
+          VALUES ('59c186fb-74b2-4921-b2ca-c3fe0dbeb946', 'migration@example.invalid', 'fixture');
+        INSERT INTO profiles (id, owner_id, sector)
+          VALUES ('legacy-profile', '59c186fb-74b2-4921-b2ca-c3fe0dbeb946', 'tech');
+        INSERT INTO opportunities (
+          id, title, contracting_entity_name, contracting_entity_tax_id, amount,
+          contract_type, procurement_modality, category_code, published_at,
+          status, source_name, source_external_id, source_human_reference, source_original_url
+        ) VALUES (
+          'legacy-opportunity', 'Vector fixture', 'Entity', '1', 1, 'contract',
+          'modality', 'code', now(), 'Published', 'test', 'legacy-ext', 'ref', 'https://example.invalid'
+        );
+        INSERT INTO eligibility_facts (
+          owner_id, profile_id, opportunity_id, state, declaration_key, fact
+        ) VALUES (
+          '59c186fb-74b2-4921-b2ca-c3fe0dbeb946', 'legacy-profile',
+          'legacy-opportunity', 'self_declared', repeat('a', 64), '{"fixture":true}'
+        );
+      `);
+      const opportunityVector = JSON.stringify(
+        Array.from({ length: 768 }, (_, i) => Number(i === 0)),
+      );
+      const profileVector = JSON.stringify(
+        Array.from({ length: 768 }, (_, i) => Number(i === 1)),
+      );
+      await upgradePool.query(
+        `INSERT INTO opportunity_embeddings (opportunity_id, embedding_model, text_hash, embedding)
+         VALUES ('legacy-opportunity', 'nomic-embed-text', 'opp-hash', $1::vector)`,
+        [opportunityVector],
+      );
+      await upgradePool.query(
+        `INSERT INTO profile_embeddings (profile_id, embedding_model, text_hash, embedding)
+         VALUES ('legacy-profile', 'nomic-embed-text', 'profile-hash', $1::vector)`,
+        [profileVector],
+      );
+
+      fs.copyFileSync(
+        path.join(MIGRATIONS_DIR, geminiMigration),
+        path.join(migrationDir, geminiMigration),
+      );
+      const after = await runMigrations(upgradePool, migrationDir);
+      expect(after.applied).toEqual([geminiMigration]);
+      expect(after.skipped).toEqual(before.applied);
+
+      const { rows: opportunities } = await upgradePool.query(
+        'SELECT opportunity_id, embedding_model, text_hash, embedding::text FROM opportunity_embeddings',
+      );
+      const { rows: profiles } = await upgradePool.query(
+        'SELECT profile_id, embedding_model, text_hash, embedding::text FROM profile_embeddings',
+      );
+      const { rows: facts } = await upgradePool.query(
+        'SELECT profile_id, opportunity_id, state, fact FROM eligibility_facts',
+      );
+      expect(opportunities).toEqual([
+        {
+          opportunity_id: 'legacy-opportunity',
+          embedding_model: 'nomic-embed-text',
+          text_hash: 'opp-hash',
+          embedding: opportunityVector,
+        },
+      ]);
+      expect(profiles).toEqual([
+        {
+          profile_id: 'legacy-profile',
+          embedding_model: 'nomic-embed-text',
+          text_hash: 'profile-hash',
+          embedding: profileVector,
+        },
+      ]);
+      expect(facts).toEqual([
+        {
+          profile_id: 'legacy-profile',
+          opportunity_id: 'legacy-opportunity',
+          state: 'self_declared',
+          fact: { fixture: true },
+        },
+      ]);
+    } finally {
+      await upgradePool.end();
+      await adminPool.query(`DROP DATABASE IF EXISTS ${upgradeName}`);
+      fs.rmSync(migrationDir, { recursive: true, force: true });
+    }
+  });
+
   it('deduplicates and removes orphans when migration 002 runs over dirty data', async () => {
     const dirtyName = `${scratchName}_dirty`;
     await adminPool.query(`CREATE DATABASE ${dirtyName}`);

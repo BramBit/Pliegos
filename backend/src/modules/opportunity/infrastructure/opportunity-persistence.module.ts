@@ -1,3 +1,5 @@
+import { ENV, type Env } from '../../../config/env';
+import { opportunityVectorTable } from '../../shared/infrastructure/ai/vector-storage';
 import { AiModule } from '../../shared/infrastructure/ai/ai.module';
 import {
   EMBEDDER_PORT,
@@ -24,10 +26,13 @@ import { PostgresOpportunityRepository } from './adapters/persistence/postgres-o
     },
     {
       provide: SEARCH_INDEX_PORT,
-      useFactory: (pool: Pool, embedder: EmbedderPort) => {
-        return new PgVectorAdapter({ pool, embedder });
-      },
-      inject: [DATABASE_POOL, EMBEDDER_PORT],
+      useFactory: (pool: Pool, embedder: EmbedderPort, env: Env) =>
+        new PgVectorAdapter({
+          pool,
+          embedder,
+          tableName: opportunityVectorTable(env.ai),
+        }),
+      inject: [DATABASE_POOL, EMBEDDER_PORT, ENV],
     },
   ],
   exports: [OPPORTUNITY_REPOSITORY_PORT, SEARCH_INDEX_PORT],

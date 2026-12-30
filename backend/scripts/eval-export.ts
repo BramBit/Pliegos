@@ -9,7 +9,8 @@ import {
   asUserId,
 } from '../src/modules/shared/domain/typed-id';
 import { PostgresOpportunityRepository } from '../src/modules/opportunity/infrastructure/adapters/persistence/postgres-opportunity.repository';
-import { OllamaAdapter } from '../src/modules/recommendation/infrastructure/adapters/ollama/ollama.adapter';
+import { createAiAdapter } from '../src/modules/shared/infrastructure/ai/ai-provider.factory';
+import { opportunityVectorTable } from '../src/modules/shared/infrastructure/ai/vector-storage';
 import { buildProfileQuery } from '../src/modules/recommendation/domain/services/matching.service';
 import { buildProfileOrTsQuery } from '../src/modules/opportunity/domain/ports/search-index.port';
 import { Opportunity } from '../src/modules/opportunity/domain/entities/opportunity.entity';
@@ -45,6 +46,9 @@ async function main() {
     process.loadEnvFile(envPath);
   }
   const env = loadEnv();
+  if (env.ai.provider === 'disabled') {
+    throw new Error('This command requires an active AI provider');
+  }
   const profilesPath = path.join(rootDir, 'eval', 'profiles.json');
   const candidatesOutPath = path.join(rootDir, 'eval', 'candidates.json');
   const candidatesNewOutPath = path.join(
@@ -91,13 +95,8 @@ async function main() {
   const pool = new Pool({ connectionString: env.DATABASE_URL });
   try {
     const repo = new PostgresOpportunityRepository(pool);
-    const ai = new OllamaAdapter({
-      baseUrl: env.OLLAMA_BASE_URL,
-      embedModel: env.OLLAMA_EMBED_MODEL,
-      chatModel: env.OLLAMA_CHAT_MODEL,
-      embedTimeoutMs: env.OLLAMA_EMBED_TIMEOUT_MS,
-      chatTimeoutMs: env.OLLAMA_CHAT_TIMEOUT_MS,
-    });
+    const ai = createAiAdapter(env.ai);
+    const vectorTable = opportunityVectorTable(env.ai);
 
     const candidatesNewOutput: Record<string, EvalCandidate[]> = {};
 
@@ -127,7 +126,7 @@ async function main() {
       const [profileVec] = await ai.embed([buildProfileQuery(profile)]);
       const vecRes = await pool.query<{ id: string }>(
         `SELECT o.id
-         FROM opportunity_embeddings e
+         FROM ${vectorTable} e
          JOIN opportunities o ON o.id = e.opportunity_id
          WHERE e.embedding_model = $1
            AND o.is_competitive = true

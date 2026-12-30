@@ -85,6 +85,17 @@ describe('HealthController', () => {
       });
     });
 
+    it('checks only critical dependencies in production without contacting Gemini or Ollama', async () => {
+      mockConfig.get.mockImplementation((key: string) =>
+        key === 'NODE_ENV' ? 'production' : undefined,
+      );
+      await expect(controller.ready()).resolves.toEqual({
+        status: 'ok',
+        checks: { postgres: 'up', redis: 'up' },
+      });
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
     it('throws 503 HttpException when postgres is down', async () => {
       mockPool.query.mockRejectedValueOnce(new Error('DB connection failed'));
 

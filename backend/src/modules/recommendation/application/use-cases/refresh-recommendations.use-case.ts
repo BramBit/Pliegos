@@ -79,7 +79,7 @@ export class RefreshRecommendationsUseCase {
     const profileText = buildProfileQuery(profile);
     const textHash = computeProfileQueryHash(profileText);
 
-    let profileVector: number[];
+    let profileVector: number[] = [];
     const cachedEmbedding =
       await this.recommendationRepository.getProfileEmbedding?.(profile.id);
 
@@ -91,9 +91,18 @@ export class RefreshRecommendationsUseCase {
     ) {
       profileVector = cachedEmbedding.embedding;
     } else {
-      const [embedded] = await this.embedder.embed([profileText]);
-      profileVector = embedded;
-      if (this.recommendationRepository.saveProfileEmbedding) {
+      try {
+        const [embedded] = await this.embedder.embed([profileText]);
+        profileVector = embedded;
+      } catch {
+        this.logger.warn(
+          'Profile embedding unavailable; using full-text retrieval',
+        );
+      }
+      if (
+        profileVector.length &&
+        this.recommendationRepository.saveProfileEmbedding
+      ) {
         await this.recommendationRepository.saveProfileEmbedding({
           profileId: profile.id,
           textHash,

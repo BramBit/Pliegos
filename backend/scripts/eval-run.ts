@@ -9,7 +9,8 @@ import {
   OpportunityId,
 } from '../src/modules/shared/domain/typed-id';
 import { PostgresOpportunityRepository } from '../src/modules/opportunity/infrastructure/adapters/persistence/postgres-opportunity.repository';
-import { OllamaAdapter } from '../src/modules/recommendation/infrastructure/adapters/ollama/ollama.adapter';
+import { createAiAdapter } from '../src/modules/shared/infrastructure/ai/ai-provider.factory';
+import { opportunityVectorTable } from '../src/modules/shared/infrastructure/ai/vector-storage';
 import {
   MatchingService,
   ScoringBreakdown,
@@ -59,6 +60,9 @@ async function main() {
     process.loadEnvFile(envPath);
   }
   const env = loadEnv();
+  if (env.ai.provider === 'disabled') {
+    throw new Error('This command requires an active AI provider');
+  }
   const profilesPath = path.join(rootDir, 'eval', 'profiles.json');
   const labelsPath = path.join(rootDir, 'eval', 'labels.json');
   const thresholdsPath = path.join(rootDir, 'eval', 'thresholds.json');
@@ -98,13 +102,8 @@ async function main() {
 
   try {
     const repo = new PostgresOpportunityRepository(pool);
-    const ai = new OllamaAdapter({
-      baseUrl: env.OLLAMA_BASE_URL,
-      embedModel: env.OLLAMA_EMBED_MODEL,
-      chatModel: env.OLLAMA_CHAT_MODEL,
-      embedTimeoutMs: env.OLLAMA_EMBED_TIMEOUT_MS,
-      chatTimeoutMs: env.OLLAMA_CHAT_TIMEOUT_MS,
-    });
+    const ai = createAiAdapter(env.ai);
+    const vectorTable = opportunityVectorTable(env.ai);
     const matching = new MatchingService();
 
     for (const profile of profiles) {
@@ -138,7 +137,7 @@ async function main() {
       const [profileVec] = await ai.embed([buildProfileQuery(profile)]);
       const sims = await pool.query<{ id: string; cos: number }>(
         `SELECT opportunity_id AS id, 1 - (embedding <=> $1::vector) AS cos
-         FROM opportunity_embeddings
+         FROM ${vectorTable}
          WHERE opportunity_id = ANY($2::text[])
            AND embedding_model = $3`,
         [`[${profileVec.join(',')}]`, opportunities.map((o) => o.id), ai.model],

@@ -44,11 +44,7 @@ const envSchema = z.object({
   REDIS_HOST: nonEmpty,
   REDIS_PORT: port,
 
-  OLLAMA_BASE_URL: httpUrl,
-  OLLAMA_EMBED_MODEL: nonEmpty,
-  OLLAMA_CHAT_MODEL: nonEmpty,
-  OLLAMA_EMBED_TIMEOUT_MS: positiveInt.default(30000),
-  OLLAMA_CHAT_TIMEOUT_MS: positiveInt.default(120000),
+  AI_PROVIDER: z.enum(['ollama', 'gemini', 'disabled']).optional(),
 
   SYNC_OPPORTUNITIES_CRON: nonEmpty,
   REVIEW_FOLLOW_UP_CRON: nonEmpty,
@@ -105,7 +101,58 @@ const envSchema = z.object({
     .default(false),
 });
 
-export type Env = z.infer<typeof envSchema>;
+const modelName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
+const ollamaConfig = z
+  .object({
+    OLLAMA_BASE_URL: httpUrl,
+    OLLAMA_EMBED_MODEL: nonEmpty,
+    OLLAMA_CHAT_MODEL: nonEmpty,
+    OLLAMA_EMBED_TIMEOUT_MS: positiveInt.default(30000),
+    OLLAMA_CHAT_TIMEOUT_MS: positiveInt.default(120000),
+  })
+  .transform((value) => ({
+    provider: 'ollama' as const,
+    baseUrl: value.OLLAMA_BASE_URL,
+    embedModel: value.OLLAMA_EMBED_MODEL,
+    chatModel: value.OLLAMA_CHAT_MODEL,
+    embedTimeoutMs: value.OLLAMA_EMBED_TIMEOUT_MS,
+    chatTimeoutMs: value.OLLAMA_CHAT_TIMEOUT_MS,
+  }));
+const geminiConfig = z
+  .object({
+    GEMINI_API_KEY: z
+      .string()
+      .regex(/^[!-~]+$/, 'must be a non-empty API key without whitespace'),
+    GEMINI_EMBED_MODEL: modelName,
+    GEMINI_EMBEDDING_REVISION: modelName,
+    GEMINI_CHAT_MODEL: modelName,
+    GEMINI_EMBED_TIMEOUT_MS: positiveInt.max(120000).default(10000),
+    GEMINI_CHAT_TIMEOUT_MS: positiveInt.max(120000).default(30000),
+  })
+  .transform((value) => ({
+    provider: 'gemini' as const,
+    apiKey: value.GEMINI_API_KEY,
+    embedModel: value.GEMINI_EMBED_MODEL,
+    embeddingRevision: value.GEMINI_EMBEDDING_REVISION,
+    chatModel: value.GEMINI_CHAT_MODEL,
+    embedTimeoutMs: value.GEMINI_EMBED_TIMEOUT_MS,
+    chatTimeoutMs: value.GEMINI_CHAT_TIMEOUT_MS,
+  }));
+
+export function defaultAiProvider(
+  nodeEnv: string | undefined,
+): AiConfig['provider'] {
+  if (nodeEnv === 'production') return 'gemini';
+  if (nodeEnv === 'test') return 'disabled';
+  return 'ollama';
+}
+
+export type AiConfig =
+  | z.output<typeof ollamaConfig>
+  | z.output<typeof geminiConfig>
+  | { readonly provider: 'disabled' };
+
+export type Env = z.infer<typeof envSchema> & { readonly ai: AiConfig };
 
 export const ENV = 'ENV';
 
@@ -211,9 +258,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     }
   }
 
-  const result = envSchema.safeParse(cleaned);
-  if (!result.success) {
-    for (const issue of result.error.issues) {
+  function addIssues(error: z.ZodError): void {
+    for (const issue of error.issues) {
       const name = issue.path.join('.') || '(root)';
       if (
         issue.path.length === 1 &&
@@ -226,9 +272,30 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     }
   }
 
-  if (problems.length > 0) {
+  const result = envSchema.safeParse(cleaned);
+  if (!result.success) addIssues(result.error);
+
+  const provider = cleaned.AI_PROVIDER ?? defaultAiProvider(cleaned.NODE_ENV);
+  const mode = cleaned.NODE_ENV ?? 'development';
+  let ai: AiConfig = { provider: 'disabled' };
+  if (
+    (mode === 'production' && provider !== 'gemini') ||
+    (mode === 'test' && provider !== 'disabled')
+  ) {
+    problems.push(
+      `AI_PROVIDER: must use ${defaultAiProvider(mode)} in ${mode}`,
+    );
+  } else if (provider === 'ollama' || provider === 'gemini') {
+    const config = (
+      provider === 'ollama' ? ollamaConfig : geminiConfig
+    ).safeParse(cleaned);
+    if (config.success) ai = config.data;
+    else addIssues(config.error);
+  }
+
+  if (!result.success || problems.length > 0) {
     throw new EnvValidationError(problems);
   }
 
-  return result.data!;
+  return { ...result.data, ai };
 }

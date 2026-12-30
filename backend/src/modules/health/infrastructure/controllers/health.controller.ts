@@ -9,6 +9,7 @@ import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { Pool } from 'pg';
 import Redis from 'ioredis';
+import { defaultAiProvider } from '../../../../config/env';
 import { DATABASE_POOL } from '../../../shared/infrastructure/persistence/database.module';
 import { Public } from '../../../auth/infrastructure/security/public.decorator';
 
@@ -17,7 +18,7 @@ export interface HealthCheckResult {
   readonly checks: {
     readonly postgres: 'up' | 'down';
     readonly redis: 'up' | 'down';
-    readonly ollama: 'up' | 'down';
+    readonly ollama?: 'up' | 'down';
   };
 }
 
@@ -50,7 +51,7 @@ export class HealthController {
   @ApiOperation({
     summary: 'Readiness probe',
     description:
-      'Verifica la conectividad con PostgreSQL, Redis y Ollama. Falla con 503 si PostgreSQL o Redis no responden. Retorna 200 con status degraded si Ollama no responde.',
+      'Verifica PostgreSQL y Redis. En desarrollo con Ollama comprueba también el proveedor local y retorna 200 con status degraded si falla. Retorna 503 si falla PostgreSQL o Redis.',
   })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -64,11 +65,10 @@ export class HealthController {
     const checks: {
       postgres: 'up' | 'down';
       redis: 'up' | 'down';
-      ollama: 'up' | 'down';
+      ollama?: 'up' | 'down';
     } = {
       postgres: 'down',
       redis: 'down',
-      ollama: 'down',
     };
 
     let postgresOk = false;
@@ -110,19 +110,25 @@ export class HealthController {
       }
     }
 
-    let ollamaOk = false;
-    try {
-      const ollamaUrl =
-        this.config.get<string>('OLLAMA_BASE_URL') || 'http://localhost:11434';
-      const resp = await fetch(`${ollamaUrl}/api/tags`, {
-        signal: AbortSignal.timeout(2000),
-      });
-      if (resp.ok) {
-        checks.ollama = 'up';
-        ollamaOk = true;
-      }
-    } catch {
+    const provider =
+      this.config.get<string>('AI_PROVIDER') ||
+      defaultAiProvider(this.config.get<string>('NODE_ENV'));
+    if (provider === 'ollama') {
       checks.ollama = 'down';
+      try {
+        const ollamaUrl = this.config.get<string>('OLLAMA_BASE_URL');
+        if (ollamaUrl) {
+          const response = await fetch(
+            `${ollamaUrl.replace(/\/+$/, '')}/api/tags`,
+            {
+              signal: AbortSignal.timeout(2000),
+            },
+          );
+          if (response.ok) checks.ollama = 'up';
+        }
+      } catch {
+        // A local AI outage is reported as degraded readiness.
+      }
     }
 
     if (!postgresOk || !redisOk) {
@@ -135,7 +141,7 @@ export class HealthController {
       );
     }
 
-    const status: 'ok' | 'degraded' = ollamaOk ? 'ok' : 'degraded';
+    const status = checks.ollama === 'down' ? 'degraded' : 'ok';
     return {
       status,
       checks,
