@@ -10,7 +10,11 @@ import {
   PagedRecommendationFeed,
   RecommendationFeedItem,
 } from '../../../domain/ports/recommendation.repository.port';
-import { Recommendation } from '../../../domain/entities/recommendation.entity';
+import {
+  type Explanation,
+  type Feedback,
+  Recommendation,
+} from '../../../domain/entities/recommendation.entity';
 import { Opportunity } from '../../../../opportunity/domain/entities/opportunity.entity';
 import {
   OpportunityStatus,
@@ -26,16 +30,36 @@ import {
 } from '../../../../shared/domain/typed-id';
 import { RetrievalLevel } from '../../../../opportunity/domain/ports/search-index.port';
 
+import type {
+  RelatedOpportunityRow,
+  StoredOpportunityAnalysis,
+  StoredOpportunityChange,
+} from './related-opportunity-row';
+
+type StoredFeedback = Omit<Feedback, 'recordedAt'> & {
+  recordedAt: Date | string;
+};
+
 interface RecommendationRow {
   id: string;
   profile_id: string;
   opportunity_id: string;
   score: string | number;
-  explanation: any;
-  feedback: any;
+  explanation: Explanation | string;
+  feedback: StoredFeedback | string | null;
   match_tier?: number | string;
   missing_criteria?: string[];
   total_count?: string | number;
+}
+
+interface RecommendationFeedRow {
+  profile_exists: boolean;
+  total_count: string | number;
+  tier_1_count: string | number;
+  tier_2_count: string | number;
+  tier_3_count: string | number;
+  latest_run: Pick<RecommendationRunRow, 'finished_at' | 'degraded'> | null;
+  items: Array<RecommendationRow & { opp_json: RelatedOpportunityRow }>;
 }
 
 interface ProfileEmbeddingRow {
@@ -336,7 +360,7 @@ export class PostgresRecommendationRepository
         (SELECT COALESCE(json_agg(pr), '[]'::json) FROM paged_recs pr) AS items;
     `;
 
-    const res = await this.pool.query(query, [
+    const res = await this.pool.query<RecommendationFeedRow>(query, [
       profileId,
       state,
       minScore,
@@ -353,14 +377,14 @@ export class PostgresRecommendationRepository
       : null;
     const degraded = Boolean(latestRunRaw?.degraded ?? false);
 
-    const itemsRaw: any[] = row?.items ?? [];
-    const items: RecommendationFeedItem[] = itemsRaw.map((r: any) => {
+    const itemsRaw = row?.items ?? [];
+    const items: RecommendationFeedItem[] = itemsRaw.map((r) => {
       const opportunity = this.mapOpportunityRow(r.opp_json);
-      const explanation =
+      const explanation: Explanation =
         typeof r.explanation === 'string'
           ? JSON.parse(r.explanation)
           : r.explanation;
-      const feedback =
+      const feedback: StoredFeedback | null =
         typeof r.feedback === 'string' ? JSON.parse(r.feedback) : r.feedback;
 
       return {
@@ -523,12 +547,12 @@ export class PostgresRecommendationRepository
     }
   }
 
-  private mapOpportunityRow(row: any): Opportunity {
-    const analysisRaw =
+  private mapOpportunityRow(row: RelatedOpportunityRow): Opportunity {
+    const analysisRaw: StoredOpportunityAnalysis | null =
       typeof row.analysis === 'string'
         ? JSON.parse(row.analysis)
         : row.analysis;
-    const changeHistoryRaw =
+    const changeHistoryRaw: StoredOpportunityChange[] | null =
       typeof row.change_history === 'string'
         ? JSON.parse(row.change_history)
         : row.change_history;
@@ -570,7 +594,10 @@ export class PostgresRecommendationRepository
       },
       analysis: analysisRaw
         ? {
-            summary: analysisRaw.summary ?? null,
+            // Existing joined reads expose a null summary for legacy rows.
+            summary: (analysisRaw.summary ?? null) as NonNullable<
+              Opportunity['analysis']
+            >['summary'],
             summaryStatus: (analysisRaw.summaryStatus ??
               (analysisRaw.summary ? 'ready' : 'unavailable')) as SummaryStatus,
             requirements: Array.isArray(analysisRaw.requirements)
@@ -582,7 +609,7 @@ export class PostgresRecommendationRepository
           }
         : null,
       changeHistory: Array.isArray(changeHistoryRaw)
-        ? changeHistoryRaw.map((ch: any) => ({
+        ? changeHistoryRaw.map((ch) => ({
             field: ch.field,
             previousValue: ch.previousValue,
             newValue: ch.newValue,
@@ -687,11 +714,11 @@ export class PostgresRecommendationRepository
   }
 
   private mapRowToEntity(row: RecommendationRow): Recommendation {
-    const explanation =
+    const explanation: Explanation =
       typeof row.explanation === 'string'
         ? JSON.parse(row.explanation)
         : row.explanation;
-    const feedback =
+    const feedback: StoredFeedback | null =
       typeof row.feedback === 'string'
         ? JSON.parse(row.feedback)
         : row.feedback;

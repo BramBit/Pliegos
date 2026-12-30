@@ -41,8 +41,8 @@ export class StructuredLoggerService implements LoggerService {
 
   private formatMessage(
     level: LogLevel,
-    message: any,
-    ...optionalParams: any[]
+    message: unknown,
+    ...optionalParams: unknown[]
   ): void {
     if (!this.shouldLog(level)) return;
 
@@ -60,7 +60,8 @@ export class StructuredLoggerService implements LoggerService {
         optionalParams.length >= 2
       ) {
         stack = optionalParams[0];
-        context = optionalParams[1];
+        // The Nest error overload supplies stack followed by context.
+        context = optionalParams[1] as string | undefined;
       } else {
         data = optionalParams.length === 1 ? optionalParams[0] : optionalParams;
       }
@@ -105,23 +106,23 @@ export class StructuredLoggerService implements LoggerService {
     }
   }
 
-  log(message: any, ...optionalParams: any[]): void {
+  log(message: unknown, ...optionalParams: unknown[]): void {
     this.formatMessage('info', message, ...optionalParams);
   }
 
-  error(message: any, ...optionalParams: any[]): void {
+  error(message: unknown, ...optionalParams: unknown[]): void {
     this.formatMessage('error', message, ...optionalParams);
   }
 
-  warn(message: any, ...optionalParams: any[]): void {
+  warn(message: unknown, ...optionalParams: unknown[]): void {
     this.formatMessage('warn', message, ...optionalParams);
   }
 
-  debug(message: any, ...optionalParams: any[]): void {
+  debug(message: unknown, ...optionalParams: unknown[]): void {
     this.formatMessage('debug', message, ...optionalParams);
   }
 
-  verbose(message: any, ...optionalParams: any[]): void {
+  verbose(message: unknown, ...optionalParams: unknown[]): void {
     this.formatMessage('debug', message, ...optionalParams);
   }
 }

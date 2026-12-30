@@ -13,7 +13,7 @@ import {
 } from './infrastructure/security/token-hasher';
 import { Module, Global } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, type JwtModuleOptions } from '@nestjs/jwt';
 import { Pool } from 'pg';
 import {
   DATABASE_POOL,
@@ -31,6 +31,8 @@ import { RefreshTokenUseCase } from './application/use-cases/refresh-token.use-c
 import { LogoutUseCase } from './application/use-cases/logout.use-case';
 import { ENV, Env } from '../../config/env';
 
+type JwtExpiresIn = NonNullable<JwtModuleOptions['signOptions']>['expiresIn'];
+
 @Global()
 @Module({
   imports: [
@@ -41,7 +43,10 @@ import { ENV, Env } from '../../config/env';
       useFactory: (env: Env) => {
         return {
           secret: env.JWT_SECRET,
-          signOptions: { expiresIn: env.JWT_ACCESS_TTL as any },
+          signOptions: {
+            // Let jsonwebtoken validate the configured duration as before.
+            expiresIn: env.JWT_ACCESS_TTL as JwtExpiresIn,
+          },
         };
       },
     }),

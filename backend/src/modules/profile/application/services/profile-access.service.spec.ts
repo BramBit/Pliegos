@@ -61,10 +61,14 @@ describe('ProfileAccessService', () => {
         sub: 'user-a-id',
         role: 'user',
       });
-    } catch (err: any) {
+    } catch (err) {
       expect(err).toBeInstanceOf(DomainErrorException);
-      expect(err.domainError.type).toBe('ProfileNotFoundError');
-      expect(err.domainError.profileId).toBe('non-existent');
+      expect(err).toMatchObject({
+        domainError: {
+          type: 'ProfileNotFoundError',
+          profileId: 'non-existent',
+        },
+      });
     }
   });
 
@@ -82,10 +86,11 @@ describe('ProfileAccessService', () => {
         sub: 'user-b-id',
         role: 'user',
       });
-    } catch (err: any) {
+    } catch (err) {
       expect(err).toBeInstanceOf(DomainErrorException);
-      expect(err.domainError.type).toBe('ProfileNotFoundError');
-      expect(err.domainError.profileId).toBe(profileA.id);
+      expect(err).toMatchObject({
+        domainError: { type: 'ProfileNotFoundError', profileId: profileA.id },
+      });
     }
   });
 });

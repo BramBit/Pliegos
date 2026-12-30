@@ -21,18 +21,43 @@ function loadEnv(): void {
   }
 }
 
+function errorOutput(
+  error: unknown,
+  key: 'stdout' | 'stderr',
+): string | undefined {
+  if (typeof error !== 'object' || error === null || !(key in error)) {
+    return undefined;
+  }
+
+  return (error as Partial<Record<typeof key, Buffer | string>>)[key]
+    ?.toString()
+    ?.trim();
+}
+
+function errorMessage(error: unknown): string | undefined {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof error.message === 'string'
+  ) {
+    return error.message;
+  }
+  return undefined;
+}
+
 async function runCheck1(): Promise<CheckResult> {
   const name = 'tsc --noEmit';
   try {
     execSync('pnpm exec tsc --noEmit', { stdio: 'pipe' });
     return { id: 1, name, status: 'PASS', passed: true };
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: 1,
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.stderr?.toString()?.trim() || 'TypeScript type check failed',
+      reason: errorOutput(err, 'stderr') || 'TypeScript type check failed',
     };
   }
 }
@@ -42,13 +67,13 @@ async function runCheck2(): Promise<CheckResult> {
   try {
     execSync('pnpm lint', { stdio: 'pipe' });
     return { id: 2, name, status: 'PASS', passed: true };
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: 2,
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.stderr?.toString()?.trim() || 'Lint errors found',
+      reason: errorOutput(err, 'stderr') || 'Lint errors found',
     };
   }
 }
@@ -129,13 +154,13 @@ async function runCheck5(): Promise<CheckResult> {
     } finally {
       await verifyPool.end();
     }
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: 5,
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.message || 'migration test error',
+      reason: errorMessage(err) || 'migration test error',
     };
   } finally {
     try {
@@ -182,13 +207,13 @@ async function runCheck6(): Promise<CheckResult> {
       };
     }
     return { id: 6, name, status: 'PASS', passed: true };
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: 6,
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.message || 'failed to regenerate openapi spec',
+      reason: errorMessage(err) || 'failed to regenerate openapi spec',
     };
   }
 }
@@ -324,13 +349,13 @@ async function runCheck7a(): Promise<CheckResult> {
       };
     }
     return { id: '7a', name, status: 'PASS', passed: true };
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: '7a',
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.message || 'coverage query error',
+      reason: errorMessage(err) || 'coverage query error',
     };
   }
 }
@@ -408,13 +433,13 @@ async function runCheck7b(): Promise<CheckResult> {
       return { id: '7b', name, status: 'WARN', passed: true, reason };
     }
     return { id: '7b', name, status: 'PASS', passed: true, reason };
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: '7b',
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.message || 'coverage query error',
+      reason: errorMessage(err) || 'coverage query error',
     };
   }
 }
@@ -457,15 +482,15 @@ async function runCheck8(): Promise<CheckResult> {
 
     execSync('pnpm eval:run', { stdio: 'pipe' });
     return { id: 8, name, status: 'PASS', passed: true };
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: 8,
       name,
       status: 'FAIL',
       passed: false,
       reason:
-        err.stdout?.toString()?.trim() ||
-        err.message ||
+        errorOutput(err, 'stdout') ||
+        errorMessage(err) ||
         'eval:run did not meet thresholds',
     };
   }
@@ -493,13 +518,13 @@ async function runCheck9(): Promise<CheckResult> {
       };
     }
     return { id: 9, name, status: 'PASS', passed: true };
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: 9,
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.message || 'grep check failed',
+      reason: errorMessage(err) || 'grep check failed',
     };
   }
 }
@@ -522,13 +547,13 @@ async function runCheck10(): Promise<CheckResult> {
     }
 
     return { id: 10, name, status: 'PASS', passed: true };
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: 10,
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.message || 'git status check error',
+      reason: errorMessage(err) || 'git status check error',
     };
   }
 }
@@ -540,13 +565,13 @@ async function runCheck11(): Promise<CheckResult> {
       stdio: 'pipe',
     });
     return { id: 11, name, status: 'PASS', passed: true };
-  } catch (err: any) {
+  } catch (err) {
     return {
       id: 11,
       name,
       status: 'FAIL',
       passed: false,
-      reason: err.stderr?.toString()?.trim() || 'docker compose config failed',
+      reason: errorOutput(err, 'stderr') || 'docker compose config failed',
     };
   }
 }

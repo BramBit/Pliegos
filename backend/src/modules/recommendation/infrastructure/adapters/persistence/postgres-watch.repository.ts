@@ -18,37 +18,17 @@ import { Opportunity } from '../../../../opportunity/domain/entities/opportunity
 import {
   OpportunityStatus,
   SummaryStatus,
-  Change,
 } from '../../../../opportunity/domain/value-objects/opportunity.value-objects';
 
-interface WatchedRow {
+import type {
+  RelatedOpportunityRow,
+  StoredOpportunityAnalysis,
+  StoredOpportunityChange,
+} from './related-opportunity-row';
+
+interface WatchedRow extends RelatedOpportunityRow {
   added_at: Date | string;
   total_count: string | number;
-  id: string;
-  title: string;
-  description: string;
-  contracting_entity_name: string;
-  contracting_entity_tax_id: string;
-  city: string | null;
-  department: string | null;
-  amount: string | number;
-  amount_known: boolean;
-  currency: string;
-  contract_type: string;
-  procurement_modality: string;
-  is_competitive: boolean;
-  category_code: string;
-  published_at: Date | string;
-  last_published_at: Date | string;
-  closing_date: Date | string | null;
-  is_open_for_submission: boolean;
-  status: string;
-  source_name: string;
-  source_external_id: string;
-  source_human_reference: string;
-  source_original_url: string;
-  analysis: any;
-  change_history: any;
 }
 
 @Injectable()
@@ -247,11 +227,11 @@ export class PostgresWatchRepository implements WatchRepositoryPort {
   }
 
   private mapRowToOpportunity(row: WatchedRow): Opportunity {
-    const analysisRaw =
+    const analysisRaw: StoredOpportunityAnalysis | null =
       typeof row.analysis === 'string'
         ? JSON.parse(row.analysis)
         : row.analysis;
-    const changeHistoryRaw =
+    const changeHistoryRaw: StoredOpportunityChange[] | null =
       typeof row.change_history === 'string'
         ? JSON.parse(row.change_history)
         : row.change_history;
@@ -293,7 +273,10 @@ export class PostgresWatchRepository implements WatchRepositoryPort {
       },
       analysis: analysisRaw
         ? {
-            summary: analysisRaw.summary ?? null,
+            // Existing joined reads expose a null summary for legacy rows.
+            summary: (analysisRaw.summary ?? null) as NonNullable<
+              Opportunity['analysis']
+            >['summary'],
             summaryStatus: (analysisRaw.summaryStatus ??
               (analysisRaw.summary ? 'ready' : 'unavailable')) as SummaryStatus,
             requirements: Array.isArray(analysisRaw.requirements)
@@ -305,7 +288,7 @@ export class PostgresWatchRepository implements WatchRepositoryPort {
           }
         : null,
       changeHistory: Array.isArray(changeHistoryRaw)
-        ? changeHistoryRaw.map((ch: any) => ({
+        ? changeHistoryRaw.map((ch) => ({
             field: ch.field,
             previousValue: ch.previousValue,
             newValue: ch.newValue,

@@ -61,7 +61,7 @@ export class PostgresAlertRepository implements AlertRepositoryPort {
   async createMany(alerts: Alert[]): Promise<void> {
     if (alerts.length === 0) return;
 
-    const values: any[] = [];
+    const values: Array<string | number | Date | null> = [];
     const valueClauses: string[] = [];
 
     alerts.forEach((alert, index) => {

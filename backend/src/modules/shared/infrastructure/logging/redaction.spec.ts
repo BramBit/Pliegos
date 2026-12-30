@@ -58,7 +58,7 @@ describe('Redaction Utilities', () => {
         },
       };
 
-      const result = redact(payload) as Record<string, any>;
+      const result = redact(payload) as typeof payload;
 
       expect(result.username).toBe('emilia');
       expect(result.email).toBe('[REDACTED_EMAIL]');
@@ -75,12 +75,11 @@ describe('Redaction Utilities', () => {
         'plain string',
       ];
 
-      const result = redact(list) as any[];
-
-      expect(result[0]).toBe('[REDACTED_EMAIL]');
-      expect(result[1].token).toBe('[REDACTED]');
-      expect(result[1].note).toBe('user note');
-      expect(result[2]).toBe('plain string');
+      expect(redact(list)).toEqual([
+        '[REDACTED_EMAIL]',
+        { token: '[REDACTED]', note: 'user note' },
+        'plain string',
+      ]);
     });
 
     it('redacts Error objects message and stack', () => {

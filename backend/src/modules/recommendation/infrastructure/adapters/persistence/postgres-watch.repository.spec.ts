@@ -75,8 +75,6 @@ describe('PostgresWatchRepository & Summary (Real Test Database)', () => {
     const profileId = asProfileId('prof-watch-1');
     const opp1 = asOpportunityId('opp-watch-1');
     const opp2 = asOpportunityId('opp-watch-2');
-    const opp3 = asOpportunityId('opp-watch-3');
-
     // Set closing_date for opp1 to in 3 days (closing soon <= 7 days)
     const in3Days = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
     await pool.query(

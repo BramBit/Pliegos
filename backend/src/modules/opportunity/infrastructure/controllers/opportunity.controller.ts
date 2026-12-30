@@ -1,13 +1,4 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Param,
-  Body,
-  Query,
-  HttpCode,
-  HttpStatus,
-} from '@nestjs/common';
+import { Controller, Get, Param, Query, HttpStatus } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
@@ -27,16 +18,10 @@ import {
   ErrorEnvelopeDto,
   OpportunityDetail,
   OpportunitySummaryPageDto,
-  SyncOpportunitiesResponseDto,
   toOpportunityDetailDto,
   toOpportunitySummaryDto,
 } from '../../../shared/infrastructure/http/response.dtos';
 import {
-  SyncOpportunitiesDto,
-  syncOpportunitiesSchema,
-} from './dtos/sync-opportunities.dto';
-import {
-  ListOpportunitiesQueryDto,
   ListOpportunitiesQueryInput,
   listOpportunitiesQuerySchema,
 } from './dtos/search-opportunities.dto';

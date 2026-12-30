@@ -28,7 +28,6 @@ import {
   RegisterFeedbackDto,
   registerFeedbackSchema,
 } from './dtos/register-feedback.dto';
-import { z } from 'zod';
 
 @ApiTags('Recommendations')
 @Controller('recommendations')

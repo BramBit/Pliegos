@@ -1,7 +1,4 @@
-import {
-  SchedulerAdapter,
-  SYNC_OPPORTUNITIES_JOB_NAME,
-} from './scheduler.adapter';
+import { SchedulerAdapter } from './scheduler.adapter';
 import { SyncOpportunitiesUseCase } from '../opportunity/application/use-cases/sync-opportunities.use-case';
 import { ReviewFollowUpUseCase } from '../alert/application/use-cases/review-follow-up.use-case';
 import { PgAdvisoryLock } from '../shared/infrastructure/persistence/pg-advisory-lock';
@@ -14,7 +11,7 @@ describe('Scheduler Concurrency (Two Scheduler Instances)', () => {
     // Simulate PostgreSQL advisory lock with mutual exclusion
     const createMockAdvisoryLock = (instanceId: string) => {
       return {
-        withLock: jest.fn(async (name: string, fn: () => Promise<void>) => {
+        withLock: jest.fn(async (...[, fn]: [string, () => Promise<void>]) => {
           if (lockHolder !== null) {
             return { executed: false, reason: 'busy' };
           }
