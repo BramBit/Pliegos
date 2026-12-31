@@ -1,18 +1,29 @@
 name: CI
 
 on:
-  push:
-    branches: ['**']
   pull_request:
-    branches: ['**']
+  push:
+    branches: [main]
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-
+  quality:
+    name: Backend quality gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -21,71 +32,167 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
+          --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
-
+          --health-retries 10
       redis:
-        image: redis:7
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
         ports:
           - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 10s
+          --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
-
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      AI_PROVIDER: disabled
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/pliegos_test
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/pliegos_test
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
+      JWT_SECRET: disposable-ci-jwt-secret-at-least-32-characters
+      OLLAMA_BASE_URL: http://127.0.0.1:1
+      OLLAMA_EMBED_MODEL: nomic-embed-text
+      OLLAMA_CHAT_MODEL: ci-fixture
+      SYNC_OPPORTUNITIES_CRON: '0 0 0 29 2 *'
+      REVIEW_FOLLOW_UP_CRON: '0 0 0 29 2 *'
+      SCAN_DEADLINES_CRON: '0 0 0 29 2 *'
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: 1
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Checkout revision and migration history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          version: 12.4.2
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      - name: Set up Node and cache the pnpm store
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-          cache: 'pnpm'
+          cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install dependencies
+      - name: Prepare evidence directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/pliegos-quality"
+          echo "EVIDENCE_DIR=$RUNNER_TEMP/pliegos-quality" >> "$GITHUB_ENV"
+      - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Type check
-        run: pnpm typecheck
-
-      - name: Biome format check
-        run: pnpm format:check
-
-      - name: Lint (Biome and compatibility rules)
-        run: pnpm lint
-
-      - name: Lint compatibility tests
-        run: pnpm test:lint-compat
-
-      - name: Architecture boundaries check
-        run: pnpm check:arch
-
-      - name: Run database migrations against test database
+      - name: Check Biome format and compatibility rules
+        run: |
+          pnpm format:check
+          pnpm lint
+          pnpm test:lint-compat
+      - name: Typecheck and build
+        run: |
+          pnpm typecheck
+          pnpm build
+      - name: Enforce architecture without ignored dependencies
+        run: |
+          pnpm --dir backend exec depcruise src --config .dependency-cruiser.js \
+            --no-ignore-known --output-type json --output-to "$EVIDENCE_DIR/architecture.json"
+          node -e 'const { summary } = require(process.argv[1]); if (summary.violations.length) { console.error(summary.violations); process.exitCode = 1; }' "$EVIDENCE_DIR/architecture.json"
+      - name: Check fresh migrations, upgrades and schema equivalence
         env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/pliegos_test
-          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/pliegos_test
-        run: pnpm db:migrate
-
-      - name: Run test suite
+          MIGRATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          CI_UPGRADE_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/pliegos_ci_upgrade
+        run: |
+          docker exec "$POSTGRES_CONTAINER" createdb -U postgres pliegos_ci_upgrade
+          node backend/scripts/ci-check-migrations.mjs | tee "$EVIDENCE_DIR/migrations.log"
+          for database in pliegos_test pliegos_ci_upgrade; do
+            docker exec "$POSTGRES_CONTAINER" pg_dump -U postgres --schema-only --no-owner --no-privileges "$database" \
+              | sed -E '/^\\(un)?restrict /d' > "$EVIDENCE_DIR/$database.schema.sql"
+          done
+          diff -u "$EVIDENCE_DIR/pliegos_test.schema.sql" "$EVIDENCE_DIR/pliegos_ci_upgrade.schema.sql"
+      - name: Test backend and compare OpenAPI
         env:
-          NODE_ENV: test
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/pliegos_test
-          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/pliegos_test
-          REDIS_HOST: localhost
-          REDIS_PORT: 6379
-          JWT_SECRET: test-jwt-secret-at-least-32-characters-long
-          OLLAMA_BASE_URL: http://localhost:11434
-          OLLAMA_EMBED_MODEL: nomic-embed-text
-          OLLAMA_CHAT_MODEL: llama3.1
-          SYNC_OPPORTUNITIES_CRON: '0 0-23/4 * * *'
-          REVIEW_FOLLOW_UP_CRON: '0 08 * * *'
-        run: pnpm test
+          OPENAPI_ARTIFACT: ${{ runner.temp }}/pliegos-quality/openapi-live.json
+        run: |
+          pnpm test:cov --ci --json --outputFile "$EVIDENCE_DIR/jest.json" \
+            --coverageReporters=text --coverageReporters=json-summary --coverageReporters=lcov
+      - name: Audit production and development dependencies
+        run: |
+          production=0
+          workspace=0
+          pnpm audit --prod --json > "$EVIDENCE_DIR/dependency-audit.json" || production=$?
+          pnpm audit --json > "$EVIDENCE_DIR/dependency-audit-full.json" || workspace=$?
+          node --input-type=module - "$EVIDENCE_DIR" "$production" "$workspace" <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+
+          const [, , directory, production, workspace] = process.argv;
+          const severities = ['info', 'low', 'moderate', 'high', 'critical'];
+          for (const [name, status, threshold] of [
+            ['dependency-audit', production, 'moderate'],
+            ['dependency-audit-full', workspace, 'high'],
+          ]) {
+            const report = JSON.parse(readFileSync(join(directory, name + '.json'), 'utf8'));
+            assert(!report.error, name + ': dependency audit service reported an error');
+            const counts = report.metadata.vulnerabilities;
+            assert(severities.every((level) => Number.isSafeInteger(counts[level]) && counts[level] >= 0));
+            const advisories = Object.values(report.advisories);
+            for (const level of severities) {
+              assert.equal(advisories.filter(({ severity }) => severity === level).length, counts[level]);
+            }
+            assert.equal(Number(status), Number(advisories.length > 0), name + ': unexpected audit exit status');
+            console.log(name, counts);
+            for (const advisory of advisories) {
+              console.log(advisory.severity, advisory.module_name, advisory.url);
+            }
+            if (severities.slice(severities.indexOf(threshold)).some((level) => counts[level] > 0)) {
+              console.error(name + ': dependency audit reached ' + threshold + ' severity');
+              process.exitCode = 1;
+            }
+          }
+          NODE
+      - name: Upload quality evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backend-quality
+          path: |
+            ${{ runner.temp }}/pliegos-quality/
+            backend/coverage/coverage-summary.json
+            backend/coverage/lcov.info
+          retention-days: 14
+          if-no-files-found: warn
+
+  container:
+    name: Backend container and OCR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      IMAGE: pliegos:ci
+    steps:
+      - name: Checkout revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node for the OCR test harness
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Build the release image
+        run: |
+          mkdir -p "$RUNNER_TEMP/pliegos-container"
+          docker build --file backend/Dockerfile --tag "$IMAGE" . \
+            2>&1 | tee "$RUNNER_TEMP/pliegos-container/build.log"
+          docker image inspect --format '{{.Id}} {{.Config.User}}' "$IMAGE" \
+            | tee "$RUNNER_TEMP/pliegos-container/image.txt"
+          test "$(docker image inspect --format '{{.Config.User}}' "$IMAGE")" = node
+      - name: Exercise PDF OCR, API, worker and recovery
+        run: |
+          node backend/scripts/document-ocr-e2e.mjs "$IMAGE" \
+            2>&1 | tee "$RUNNER_TEMP/pliegos-container/ocr.log"
+      - name: Upload container and OCR evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backend-container
+          path: ${{ runner.temp }}/pliegos-container/
+          retention-days: 14
+          if-no-files-found: warn

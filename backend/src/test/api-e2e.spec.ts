@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { seedOpportunity, seedProfile } from '../modules/shared/testing/seed';
 import { requireTestDatabaseUrl } from '../modules/shared/testing/test-database-url';
@@ -189,7 +189,7 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
   });
 
   describe('API Documentation Surfaces', () => {
-    it('GET /api-json returns valid OpenAPI 3.0 specification and saves openapi.json', async () => {
+    it('GET /api-json returns the documented OpenAPI contract', async () => {
       const response = await request(app.getHttpServer())
         .get('/api-json')
         .set('X-Request-Id', 'e2e-openapi-req-1')
@@ -236,11 +236,17 @@ describe('Pliegos Phase 1 REST Surface (E2E)', () => {
       expect(response.body.paths).toHaveProperty('/auth/logout');
       expect(response.body.paths).toHaveProperty('/auth/me');
 
-      writeFileSync(
-        resolve(process.cwd(), 'openapi.json'),
-        JSON.stringify(response.body, null, 2) + '\n',
-        'utf8',
+      const artifactPath = process.env.OPENAPI_ARTIFACT;
+      if (artifactPath) {
+        writeFileSync(
+          artifactPath,
+          JSON.stringify(response.body, null, 2) + '\n',
+        );
+      }
+      const tracked = JSON.parse(
+        readFileSync(resolve(__dirname, '../../openapi.json'), 'utf8'),
       );
+      expect(response.body).toEqual(tracked);
     });
 
     it('GET /opportunities documents every key of listOpportunitiesQuerySchema as a query parameter', async () => {

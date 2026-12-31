@@ -260,3 +260,21 @@ describe('loadEnv', () => {
     });
   });
 });
+
+it('binds the documented scheduler defaults when cron overrides are absent', () => {
+  const values = { ...process.env };
+  delete values.SYNC_OPPORTUNITIES_CRON;
+  delete values.REVIEW_FOLLOW_UP_CRON;
+  delete values.SCAN_DEADLINES_CRON;
+  const replacement = jest.replaceProperty(process, 'env', values);
+  try {
+    jest.isolateModules(() => {
+      const defaults = jest.requireActual<typeof import('./env')>('./env');
+      expect(defaults.SYNC_OPPORTUNITIES_CRON).toBe('0 0-23/4 * * *');
+      expect(defaults.REVIEW_FOLLOW_UP_CRON).toBe('0 08 * * *');
+      expect(defaults.SCAN_DEADLINES_CRON).toBe('30 07 * * *');
+    });
+  } finally {
+    replacement.restore();
+  }
+});
